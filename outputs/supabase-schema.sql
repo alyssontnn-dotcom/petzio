@@ -58,14 +58,63 @@ alter table public.fechamentos_caixa add column if not exists sangria numeric(12
 alter table public.fechamentos_caixa drop column if exists entradas;
 alter table public.fechamentos_caixa add column entradas numeric(12,2) generated always as (caixa_final - fundo_caixa) stored;
 
+-- Relaciona cada conta autenticada a uma única loja.
+create table if not exists public.usuarios_lojas (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  role text not null default 'admin',
+  created_at timestamptz not null default now()
+);
+
 alter table public.lojas enable row level security;
+alter table public.usuarios_lojas enable row level security;
 alter table public.fechamentos_caixa enable row level security;
 alter table public.contagens_estoque enable row level security;
 alter table public.contas_pagar enable row level security;
 alter table public.custos_fixos enable row level security;
 
--- Para o protótipo com chave publicável, as operações abaixo ficam liberadas.
--- Antes de produção, substitua por policies baseadas em auth.uid() e usuarios_lojas.
+create or replace function public.minha_loja_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select loja_id from public.usuarios_lojas where user_id = auth.uid() limit 1;
+$$;
+
+-- Cria a loja automaticamente no cadastro do Supabase Auth.
+create or replace function public.vincular_usuario_loja()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $func$
+declare
+  loja uuid;
+begin
+  insert into public.lojas (nome, slug)
+  values (
+    coalesce(new.raw_user_meta_data->>'loja_nome', 'Minha loja'),
+    coalesce(new.raw_user_meta_data->>'loja_slug', replace(new.id::text, '-', ''))
+  )
+  on conflict (slug) do update set nome = excluded.nome
+  returning id into loja;
+
+  insert into public.usuarios_lojas (user_id, loja_id)
+  values (new.id, loja)
+  on conflict (user_id) do update set loja_id = excluded.loja_id;
+
+  return new;
+end;
+$func$;
+
+drop trigger if exists on_auth_user_created_petzio on auth.users;
+create trigger on_auth_user_created_petzio
+after insert on auth.users
+for each row execute procedure public.vincular_usuario_loja();
+
+-- Remove as políticas abertas anteriores.
 drop policy if exists "public read lojas" on public.lojas;
 drop policy if exists "public write lojas" on public.lojas;
 drop policy if exists "public read fechamentos" on public.fechamentos_caixa;
@@ -76,60 +125,67 @@ drop policy if exists "public read contas" on public.contas_pagar;
 drop policy if exists "public write contas" on public.contas_pagar;
 drop policy if exists "public read custos" on public.custos_fixos;
 drop policy if exists "public write custos" on public.custos_fixos;
-
-create policy "public read lojas" on public.lojas for select using (true);
-create policy "public write lojas" on public.lojas for insert with check (true);
-create policy "public read fechamentos" on public.fechamentos_caixa for select using (true);
-create policy "public write fechamentos" on public.fechamentos_caixa for insert with check (true);
-create policy "public read contagens" on public.contagens_estoque for select using (true);
-create policy "public write contagens" on public.contagens_estoque for insert with check (true);
-create policy "public read contas" on public.contas_pagar for select using (true);
-create policy "public write contas" on public.contas_pagar for insert with check (true);
-create policy "public read custos" on public.custos_fixos for select using (true);
-create policy "public write custos" on public.custos_fixos for insert with check (true);
-
-
--- Vincula cada usuário a uma única loja no momento do cadastro
-create table if not exists public.usuarios_lojas (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-  loja_id uuid not null references public.lojas(id) on delete cascade,
-  role text not null default 'admin',
-  created_at timestamptz not null default now()
-);
-
-alter table public.usuarios_lojas enable row level security;
 drop policy if exists "user reads own store link" on public.usuarios_lojas;
-create policy "user reads own store link" on public.usuarios_lojas for select using (auth.uid() = user_id);
 
-create or replace function public.vincular_usuario_loja()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $func$
-begin
-  insert into public.lojas (nome, slug)
-  values (
-    coalesce(new.raw_user_meta_data->>'loja_nome', 'Minha loja'),
-    coalesce(new.raw_user_meta_data->>'loja_slug', replace(new.id::text, '-', ''))
-  )
-  on conflict (slug) do nothing;
+drop policy if exists "loja lê a própria loja" on public.lojas;
+drop policy if exists "usuário lê o próprio vínculo" on public.usuarios_lojas;
+drop policy if exists "loja lê fechamentos" on public.fechamentos_caixa;
+drop policy if exists "loja grava fechamentos" on public.fechamentos_caixa;
+drop policy if exists "loja altera fechamentos" on public.fechamentos_caixa;
+drop policy if exists "loja exclui fechamentos" on public.fechamentos_caixa;
+drop policy if exists "loja lê contagens" on public.contagens_estoque;
+drop policy if exists "loja grava contagens" on public.contagens_estoque;
+drop policy if exists "loja altera contagens" on public.contagens_estoque;
+drop policy if exists "loja exclui contagens" on public.contagens_estoque;
+drop policy if exists "loja lê contas" on public.contas_pagar;
+drop policy if exists "loja grava contas" on public.contas_pagar;
+drop policy if exists "loja altera contas" on public.contas_pagar;
+drop policy if exists "loja exclui contas" on public.contas_pagar;
+drop policy if exists "loja lê custos" on public.custos_fixos;
+drop policy if exists "loja grava custos" on public.custos_fixos;
+drop policy if exists "loja altera custos" on public.custos_fixos;
+drop policy if exists "loja exclui custos" on public.custos_fixos;
 
-  insert into public.usuarios_lojas (user_id, loja_id)
-  select new.id, l.id
-  from public.lojas l
-  where l.slug = coalesce(new.raw_user_meta_data->>'loja_slug', replace(new.id::text, '-', ''))
-  on conflict (user_id) do nothing;
-  return new;
-end;
-$func$;
+create policy "loja lê a própria loja" on public.lojas
+for select using (id = public.minha_loja_id());
 
-drop trigger if exists on_auth_user_created_petzio on auth.users;
-create trigger on_auth_user_created_petzio
-after insert on auth.users
-for each row execute procedure public.vincular_usuario_loja();
+create policy "usuário lê o próprio vínculo" on public.usuarios_lojas
+for select using (user_id = auth.uid());
 
-insert into public.lojas (nome,slug) values
-('Petz & Cia','petz-cia'),
-('Mundo Animal','mundo-animal')
-on conflict (slug) do nothing;
+create policy "loja lê fechamentos" on public.fechamentos_caixa
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava fechamentos" on public.fechamentos_caixa
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera fechamentos" on public.fechamentos_caixa
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui fechamentos" on public.fechamentos_caixa
+for delete using (loja_id = public.minha_loja_id());
+
+create policy "loja lê contagens" on public.contagens_estoque
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava contagens" on public.contagens_estoque
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera contagens" on public.contagens_estoque
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui contagens" on public.contagens_estoque
+for delete using (loja_id = public.minha_loja_id());
+
+create policy "loja lê contas" on public.contas_pagar
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava contas" on public.contas_pagar
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera contas" on public.contas_pagar
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui contas" on public.contas_pagar
+for delete using (loja_id = public.minha_loja_id());
+
+create policy "loja lê custos" on public.custos_fixos
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava custos" on public.custos_fixos
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera custos" on public.custos_fixos
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui custos" on public.custos_fixos
+for delete using (loja_id = public.minha_loja_id());
+
+-- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
