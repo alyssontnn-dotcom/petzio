@@ -453,6 +453,8 @@ window.renderCashRows=function(){
 function renderStockMainTable(){
   const el=document.getElementById('stockRows');if(!el)return;
   const rows=mvpData().inventory||[];
+  const total=rows.length,critical=rows.filter(x=>Number(x.qty||0)<Number(x.min||0)).length,excess=rows.filter(x=>Number(x.qty||0)>Number(x.ideal||x.target||0)).length,value=rows.reduce((s,x)=>s+Number(x.qty||0)*Number(x.cost||0),0);
+  const cards=document.querySelectorAll('#stock .stat h2');if(cards[0])cards[0].textContent=total;if(cards[1])cards[1].textContent=money(value);if(cards[2])cards[2].textContent=critical;if(cards[3])cards[3].textContent=excess;
   el.innerHTML=rows.map(x=>{
     const cost=Number(x.cost||0),sale=Number(x.sale||0),profit=sale-cost,margin=sale?(profit/sale*100):0,ideal=Number(x.ideal||x.target||0),min=Number(x.min||0),qty=Number(x.qty||0),buy=Math.max(0,ideal-qty),value=buy*cost;
     const status=qty<min?'Repor':qty>ideal?'Excesso':'Na média';
