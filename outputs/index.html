@@ -70,4 +70,7 @@ function resetFreshStoreUI(){document.querySelectorAll('.view .stat h2').forEach
 const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if(window.__newStore){localStorage.removeItem(storeKey(name));}await enterWithEmpty(name);if(window.__newStore){resetFreshStoreUI();window.__newStore=false;}}
 </script><script>
 (function(){if(!localStorage.getItem('petzio-reset-all-v1')){Object.keys(localStorage).filter(k=>k.indexOf('petzio-data-')===0||k==='petzio-active-store').forEach(k=>localStorage.removeItem(k));localStorage.setItem('petzio-reset-all-v1','1')}})();
+</script><script>
+(function(){if(!localStorage.getItem('petzio-reset-all-v2')){Object.keys(localStorage).filter(k=>k.indexOf('petzio-data-')===0||k==='petzio-active-store').forEach(k=>localStorage.removeItem(k));localStorage.setItem('petzio-reset-all-v2','1')}})();
+if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script></body></html>
