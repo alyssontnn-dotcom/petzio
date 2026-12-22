@@ -108,10 +108,17 @@ security definer
 set search_path = public
 as $func$
 begin
+  insert into public.lojas (nome, slug)
+  values (
+    coalesce(new.raw_user_meta_data->>'loja_nome', 'Minha loja'),
+    coalesce(new.raw_user_meta_data->>'loja_slug', replace(new.id::text, '-', ''))
+  )
+  on conflict (slug) do nothing;
+
   insert into public.usuarios_lojas (user_id, loja_id)
   select new.id, l.id
   from public.lojas l
-  where l.slug = new.raw_user_meta_data->>'loja_slug'
+  where l.slug = coalesce(new.raw_user_meta_data->>'loja_slug', replace(new.id::text, '-', ''))
   on conflict (user_id) do nothing;
   return new;
 end;
