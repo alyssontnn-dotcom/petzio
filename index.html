@@ -625,6 +625,40 @@ window.updateCatalogPreview=function(){
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v};
   set('catalogProfit',money(profit));set('catalogMarginPreview',realMargin.toFixed(1).replace('.',',')+'%');set('catalogBuy',buy);set('catalogStatus',status);
 };
+let catalogEditId='';
+window.editStockProduct=async function(encoded){
+  const key=decodeURIComponent(encoded);
+  await ensureSupabaseStore();
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada'));return}
+  try{
+    const products=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
+    const product=products.find(p=>p.id===key||p.nome===key);
+    if(!product){toast('Produto não encontrado');return}
+    catalogEditId=product.id;
+    const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value??''};
+    set('catalogName',product.nome);set('catalogBrand',product.marca);set('catalogCategory',product.categoria);set('catalogSupplier',product.fornecedor);
+    set('catalogCost',product.custo_atual);set('catalogSale',product.preco_sugerido);set('catalogMargin',product.margem_desejada||40);set('catalogMin',product.quantidade_minima);set('catalogIdeal',product.quantidade_ideal||product.estoque_medio_desejado);set('catalogInitial',0);
+    updateCatalogPreview();
+    const button=document.querySelector('#catalogProductForm button[onclick="saveProductCatalog()"]');
+    if(button)button.textContent='Salvar alterações';
+    mvpGo('catalog');
+  }catch(e){console.warn(e);toast('Não foi possível carregar o produto: '+(e.message||''))}
+};
+window.deleteStockProduct=async function(encoded){
+  const key=decodeURIComponent(encoded);
+  if(!confirm('Excluir este produto e suas movimentações de estoque?'))return;
+  await ensureSupabaseStore();
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada'));return}
+  try{
+    const products=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=id,nome');
+    const product=products.find(p=>p.id===key||p.nome===key);
+    if(!product){toast('Produto não encontrado');return}
+    await sbRequest('/produtos?id=eq.'+product.id,{method:'DELETE'});
+    const d=mvpData();d.inventory=(d.inventory||[]).filter(x=>x.product!==product.nome);saveMvp(d);
+    const detail=document.getElementById('stockDetail');if(detail)detail.style.display='none';
+    refreshMvp();toast('Produto excluído');
+  }catch(e){console.warn(e);toast('Não foi possível excluir o produto: '+(e.message||''))}
+};
 window.saveProductCatalog=async function(){
   await ensureSupabaseStore();
   const name=document.getElementById('catalogName').value.trim(),brand=document.getElementById('catalogBrand').value.trim(),category=document.getElementById('catalogCategory').value.trim(),supplier=document.getElementById('catalogSupplier').value.trim();
@@ -634,17 +668,26 @@ window.saveProductCatalog=async function(){
   if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
   try{
     const rows=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*'),normalized=name.toLowerCase().trim().replace(/\s+/g,' ');
-    if(rows.some(p=>(p.nome||'').toLowerCase().trim().replace(/\s+/g,' ')===normalized)){toast('Este produto já está cadastrado');return}
+    if(rows.some(p=>p.id!==catalogEditId&&(p.nome||'').toLowerCase().trim().replace(/\s+/g,' ')===normalized)){toast('Este produto já está cadastrado');return}
     const suggested=sale||Number((cost*(1+margin/100)).toFixed(2));
-    const created=await sbRequest('/produtos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,nome:name,marca:brand,categoria:category,fornecedor:supplier,custo_atual:cost,preco_sugerido:suggested,margem_desejada:margin,estoque_medio_desejado:ideal,quantidade_minima:min,quantidade_ideal:ideal})});
-    const product=created[0];
-    if(initial>0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:initial,custo_unitario:cost,origem:'estoque inicial do cadastro'})});
+    const payload={nome:name,marca:brand,categoria:category,fornecedor:supplier,custo_atual:cost,preco_sugerido:suggested,margem_desejada:margin,estoque_medio_desejado:ideal,quantidade_minima:min,quantidade_ideal:ideal};
+    let product;
+    const editing=!!catalogEditId;
+    if(editing){
+      const updated=await sbRequest('/produtos?id=eq.'+catalogEditId,{method:'PATCH',body:JSON.stringify(payload)});
+      product=updated[0];
+    }else{
+      const created=await sbRequest('/produtos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,...payload})});
+      product=created[0];
+      if(initial>0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:initial,custo_unitario:cost,origem:'estoque inicial do cadastro'})});
+    }
     await loadRealStock();
-    document.getElementById('catalogProductForm').querySelectorAll('input').forEach(x=>{if(!x.readOnly&&x.id!=='catalogMargin')x.value='';});
-    document.getElementById('catalogMargin').value='40';updateCatalogPreview();toast('Produto cadastrado no catálogo');
-    setTimeout(()=>mvpGo('stock'),300);
-  }catch(e){console.warn(e);toast('Estoque: '+(e.message||'não foi possível cadastrar o produto'))}
-};
+    document.querySelectorAll('#catalogProductForm input').forEach(x=>{if(!x.readOnly)x.value='';});
+    document.getElementById('catalogMargin').value='40';catalogEditId='';updateCatalogPreview();
+    const button=document.querySelector('#catalogProductForm button[onclick="saveProductCatalog()"]');if(button)button.textContent='Cadastrar produto';
+    toast(editing?'Produto atualizado no catálogo':'Produto cadastrado no catálogo');
+  }catch(e){console.warn(e);toast('Estoque: '+(e.message||'não foi possível salvar o produto'))}
+}};
 </script><script>
 function updateCashIncomeHighlight(){
   const date=document.getElementById('cashDate')?.value;
