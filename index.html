@@ -320,7 +320,7 @@ function renderPayablesReal(){
   el.innerHTML=visible.map(x=>{
     const s=payableState(x);
     const key=encodeURIComponent((x.id||x.supplier+'|'+x.due));
-    return '<tr><td>'+('Conta'+(x.parcelaAtual&&x.numeroParcelas?' '+x.parcelaAtual+'/'+x.numeroParcelas:''))+'</td><td>'+x.supplier+'</td><td>'+x.due+'</td><td>'+money(x.amount)+'</td><td>'+x.category+'</td><td>'+(x.photo||'Sem foto')+'</td><td><em class="'+s.cls+'">'+s.label+'</em>'+(x.status==='pago'?'':' <button class="pill" onclick="markPayablePaid(\\''+key+'\\')">Marcar paga</button>')+'</td></tr>'
+    return '<tr><td>'+('Conta'+(x.parcelaAtual&&x.numeroParcelas?' '+x.parcelaAtual+'/'+x.numeroParcelas:''))+'</td><td>'+x.supplier+'</td><td>'+x.due+'</td><td>'+money(x.amount)+'</td><td>'+x.category+'</td><td>'+(x.photo||'Sem foto')+'</td><td><em class="'+s.cls+'">'+s.label+'</em>'+(x.status==='pago'?'':' <button class="pill" data-payable-key="'+key+'" onclick="markPayablePaid(this.dataset.payableKey)">Marcar paga</button>')+'</td></tr>'
   }).join('')||'<tr><td colspan="7">Nenhuma conta encontrada neste período.</td></tr>';
   const pending=rows.filter(x=>x.status!=='pago');
   const alert=document.getElementById('billAlert');
