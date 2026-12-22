@@ -38,7 +38,7 @@ const SUPABASE_REST='https://eihbmbjcedkzjmhwrlxq.supabase.co/rest/v1';
 let SUPABASE_KEY='sb_publishable_ZHC55mVMf2tBoRzCDY6zRg_vkmf_8QS';
 const SUPABASE_PUBLIC_KEY=SUPABASE_KEY;
 let supabaseStoreId=null;
-async function sbRequest(path,options={}){const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?[]:r.json()}
+async function sbRequest(path,options={}){const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?[]:r.json()}
 async function resolveSupabaseStore(slug){
   const rows=await sbRequest('/lojas?slug=eq.'+encodeURIComponent(slug)+'&select=id');
   if(rows[0]?.id)return rows[0].id;
@@ -117,8 +117,8 @@ const SUPABASE_STORAGE='https://eihbmbjcedkzjmhwrlxq.supabase.co/storage/v1';
 let authMode='login',authToken='';
 function setAuthMode(mode){authMode=mode;document.getElementById('tabLogin').classList.toggle('active',mode==='login');document.getElementById('tabSignup').classList.toggle('active',mode==='signup');document.getElementById('signupStoreWrap').style.display=mode==='signup'?'block':'none';document.getElementById('authSubmit').textContent=mode==='signup'?'Criar conta':'Entrar na loja'}
 document.getElementById('tabLogin').onclick=()=>setAuthMode('login');document.getElementById('tabSignup').onclick=()=>setAuthMode('signup');
-async function authRequest(path,body){const r=await fetch(SUPABASE_AUTH+path,{method:'POST',headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw new Error(data.msg||data.error_description||'Não foi possível concluir o acesso');return data}
-document.getElementById('authForm').addEventListener('submit',async function(e){e.preventDefault();const email=document.getElementById('loginEmail').value.trim().toLowerCase(),password=document.getElementById('loginPassword').value;try{if(authMode==='signup'){const storeLabel=document.getElementById('signupStoreName').value.trim();if(!storeLabel){toast('Informe o nome da loja');return}const baseSlug=storeLabel.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');const slug=baseSlug+'-'+crypto.randomUUID().slice(0,8);storeNames[slug]=storeLabel;localStorage.removeItem(storeKey(slug));const data=await authRequest('/signup',{email,password,data:{loja_nome:storeLabel,loja_slug:slug}});if(!data.access_token){toast('Conta criada. Confirme seu e-mail para entrar.');return}authToken=data.access_token;SUPABASE_KEY=authToken;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));window.__newStore=true;await enterStore(slug)}else{const data=await authRequest('/token?grant_type=password',{email,password});authToken=data.access_token;SUPABASE_KEY=authToken;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));const slug=data.user?.user_metadata?.loja_slug,storeLabel=data.user?.user_metadata?.loja_nome;if(!slug){toast('Sua conta ainda não está configurada.');return}if(storeLabel)storeNames[slug]=storeLabel;await enterStore(slug)}}catch(err){toast(err.message)}})
+async function authRequest(path,body){const r=await fetch(SUPABASE_AUTH+path,{method:'POST',headers:{apikey:SUPABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw new Error(data.msg||data.error_description||'Não foi possível concluir o acesso');return data}
+document.getElementById('authForm').addEventListener('submit',async function(e){e.preventDefault();const email=document.getElementById('loginEmail').value.trim().toLowerCase(),password=document.getElementById('loginPassword').value;try{if(authMode==='signup'){const storeLabel=document.getElementById('signupStoreName').value.trim();if(!storeLabel){toast('Informe o nome da loja');return}const baseSlug=storeLabel.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');const slug=baseSlug+'-'+crypto.randomUUID().slice(0,8);storeNames[slug]=storeLabel;localStorage.removeItem(storeKey(slug));const data=await authRequest('/signup',{email,password,data:{loja_nome:storeLabel,loja_slug:slug}});if(!data.access_token){toast('Conta criada. Confirme seu e-mail para entrar.');return}authToken=data.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));window.__newStore=true;await enterStore(slug)}else{const data=await authRequest('/token?grant_type=password',{email,password});authToken=data.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));const slug=data.user?.user_metadata?.loja_slug,storeLabel=data.user?.user_metadata?.loja_nome;if(!slug){toast('Sua conta ainda não está configurada.');return}if(storeLabel)storeNames[slug]=storeLabel;await enterStore(slug)}}catch(err){toast(err.message)}})
 </script><script>
 function resetFreshStoreUI(){document.querySelectorAll('.view .stat h2').forEach(el=>el.textContent='0');document.querySelectorAll('.view .stat .up,.view .stat .down').forEach(el=>el.textContent='Sem dados ainda');document.querySelectorAll('.view .activity').forEach(el=>el.innerHTML='<div><i class="ic">•</i><div>Nenhuma atividade registrada<span>Comece pelo fechamento do dia.</span></div></div>');['#dashboard .table tbody','#billing .table tbody','#stock .table tbody','#purchases .table tbody','#payables-old .table tbody'].forEach(sel=>document.querySelectorAll(sel).forEach(el=>el.innerHTML='<tr><td colspan="8" style="color:var(--muted)">Nenhum dado registrado ainda.</td></tr>'))}
 const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if(window.__newStore){localStorage.removeItem(storeKey(name));}await enterWithEmpty(name);if(window.__newStore){resetFreshStoreUI();window.__newStore=false;}}
@@ -128,7 +128,7 @@ const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if
 (function(){if(!localStorage.getItem('petzio-reset-all-v2')){Object.keys(localStorage).filter(k=>k.indexOf('petzio-data-')===0||k==='petzio-active-store').forEach(k=>localStorage.removeItem(k));localStorage.setItem('petzio-reset-all-v2','1')}})();
 if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script><script>
-(function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=authToken;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
+(function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
 </script><script>
 async function loadRealStock(){
   if(!supabaseStoreId)return;
@@ -422,7 +422,7 @@ window.sendPasswordRecovery=async function(){
 };
 window.completePasswordReset=async function(password){
   if(!authToken){toast('Link de recuperação inválido ou expirado');return}
-  const r=await fetch(SUPABASE_AUTH+'/user',{method:'PUT',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+authToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
+  const r=await fetch(SUPABASE_AUTH+'/user',{method:'PUT',headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+authToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
   if(!r.ok)throw new Error('Não foi possível alterar a senha');
   toast('Senha alterada. Entre novamente com a nova senha.');
   history.replaceState({},document.title,location.pathname);
@@ -437,7 +437,7 @@ document.getElementById('passwordResetForm').addEventListener('submit',async fun
   const hash=new URLSearchParams(location.hash.replace(/^#/,'&'));
   const token=hash.get('access_token'),type=hash.get('type');
   if(token&&type==='recovery'){
-    authToken=token;SUPABASE_KEY=token;
+    authToken=token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;
     document.getElementById('authForm').style.display='none';
     document.getElementById('passwordResetForm').style.display='block';
   }
@@ -468,7 +468,7 @@ async function uploadAttachment(file){
   if(!file||!supabaseStoreId)return '';
   const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
   const path=supabaseStoreId+'/'+Date.now()+'-'+safe;
-  const r=await fetch(SUPABASE_STORAGE+'/object/petzio-anexos/'+path,{method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':file.type||'application/octet-stream','x-upsert':'false'},body:file});
+  const r=await fetch(SUPABASE_STORAGE+'/object/petzio-anexos/'+path,{method:'POST',headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':file.type||'application/octet-stream','x-upsert':'false'},body:file});
   if(!r.ok)throw new Error(await r.text());
   return path;
 }
