@@ -188,4 +188,27 @@ for update using (loja_id = public.minha_loja_id()) with check (loja_id = public
 create policy "loja exclui custos" on public.custos_fixos
 for delete using (loja_id = public.minha_loja_id());
 
+-- Vincula também contas criadas antes deste schema.
+insert into public.lojas (nome, slug)
+select
+  coalesce(u.raw_user_meta_data->>'loja_nome', 'Minha loja'),
+  coalesce(u.raw_user_meta_data->>'loja_slug', replace(u.id::text, '-', ''))
+from auth.users u
+where not exists (
+  select 1 from public.usuarios_lojas ul where ul.user_id = u.id
+)
+on conflict (slug) do nothing;
+
+insert into public.usuarios_lojas (user_id, loja_id)
+select
+  u.id,
+  l.id
+from auth.users u
+join public.lojas l
+  on l.slug = coalesce(u.raw_user_meta_data->>'loja_slug', replace(u.id::text, '-', ''))
+where not exists (
+  select 1 from public.usuarios_lojas ul where ul.user_id = u.id
+)
+on conflict (user_id) do nothing;
+
 -- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
