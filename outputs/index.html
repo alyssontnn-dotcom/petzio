@@ -68,4 +68,6 @@ document.getElementById('authForm').addEventListener('submit',async function(e){
 </script><script>
 function resetFreshStoreUI(){document.querySelectorAll('.view .stat h2').forEach(el=>el.textContent='0');document.querySelectorAll('.view .stat .up,.view .stat .down').forEach(el=>el.textContent='Sem dados ainda');document.querySelectorAll('.view .activity').forEach(el=>el.innerHTML='<div><i class="ic">•</i><div>Nenhuma atividade registrada<span>Comece pelo fechamento do dia.</span></div></div>');['#dashboard .table tbody','#billing .table tbody','#stock .table tbody','#purchases .table tbody','#payables-old .table tbody'].forEach(sel=>document.querySelectorAll(sel).forEach(el=>el.innerHTML='<tr><td colspan="8" style="color:var(--muted)">Nenhum dado registrado ainda.</td></tr>'))}
 const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if(window.__newStore){localStorage.removeItem(storeKey(name));}await enterWithEmpty(name);if(window.__newStore){resetFreshStoreUI();window.__newStore=false;}}
+</script><script>
+(function(){if(!localStorage.getItem('petzio-reset-all-v1')){Object.keys(localStorage).filter(k=>k.indexOf('petzio-data-')===0||k==='petzio-active-store').forEach(k=>localStorage.removeItem(k));localStorage.setItem('petzio-reset-all-v1','1')}})();
 </script></body></html>
