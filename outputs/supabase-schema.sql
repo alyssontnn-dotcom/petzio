@@ -276,6 +276,7 @@ alter table public.produtos add column if not exists categoria text;
 alter table public.produtos add column if not exists fornecedor text;
 alter table public.produtos add column if not exists quantidade_minima numeric(12,3) not null default 0;
 alter table public.produtos add column if not exists quantidade_ideal numeric(12,3) not null default 0;
+alter table public.produtos add column if not exists margem_desejada numeric(6,2) not null default 40;
 
 -- Histórico de custos por produto.
 create table if not exists public.produto_custos (
