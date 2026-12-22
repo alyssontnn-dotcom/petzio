@@ -71,6 +71,9 @@ alter table public.usuarios_lojas enable row level security;
 alter table public.fechamentos_caixa enable row level security;
 alter table public.contagens_estoque enable row level security;
 alter table public.contas_pagar enable row level security;
+alter table public.contas_pagar add column if not exists grupo_parcelamento text;
+alter table public.contas_pagar add column if not exists parcela_atual integer not null default 1;
+alter table public.contas_pagar add column if not exists numero_parcelas integer not null default 1;
 alter table public.custos_fixos enable row level security;
 
 create or replace function public.minha_loja_id()
