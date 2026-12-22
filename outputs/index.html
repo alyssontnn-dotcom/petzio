@@ -687,7 +687,7 @@ window.saveProductCatalog=async function(){
     const button=document.querySelector('#catalogProductForm button[onclick="saveProductCatalog()"]');if(button)button.textContent='Cadastrar produto';
     toast(editing?'Produto atualizado no catálogo':'Produto cadastrado no catálogo');
   }catch(e){console.warn(e);toast('Estoque: '+(e.message||'não foi possível salvar o produto'))}
-}};
+};
 </script><script>
 function updateCashIncomeHighlight(){
   const date=document.getElementById('cashDate')?.value;
