@@ -314,4 +314,6 @@ for delete using (
   and (storage.foldername(name))[1] = public.minha_loja_id()::text
 );
 
+create unique index if not exists fechamentos_loja_data_idx on public.fechamentos_caixa (loja_id, data);
+
 -- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
