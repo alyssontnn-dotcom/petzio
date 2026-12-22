@@ -43,7 +43,7 @@ async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=e
 window.enterStore=async function(name){activeStore=name;localStorage.setItem('petzio-active-store',name);if(!localStorage.getItem(storeKey(name)))saveMvp({store:name,cashClosings:[],inventory:[],payables:[],fixedCosts:[]});document.getElementById('storeName').textContent=storeNames[name];document.getElementById('loginScreen').style.display='none';document.getElementById('appShell').style.display='flex';try{supabaseStoreId=await resolveSupabaseStore(name);if(supabaseStoreId)await pullSupabase()}catch(e){console.warn(e)}refreshMvp();toast('Entrou em '+storeNames[name])}
 window.saveCashForm=async function(){const start=num('cashStartForm'),end=num('cashEndForm'),date=document.getElementById('cashDate').value;if(!date||!end){toast('Informe data e caixa final');return}try{if(supabaseStoreId)await sbRequest('/fechamentos_caixa',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,data,fundo_caixa:start,caixa_final:end})})}catch(e){console.warn(e)}const d=mvpData();d.cashClosings.push({date,start,end,income:end-start,diff:0});saveMvp(d);refreshMvp();toast('Fechamento salvo · entradas: '+money(end-start))}
 window.saveStockCount=async function(){const product=document.getElementById('stockProduct').value.trim(),qty=num('stockQty'),target=num('stockTarget'),reason=document.getElementById('stockReason').value;if(!product||!target){toast('Informe produto e estoque médio desejado');return}try{if(supabaseStoreId)await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:product,quantidade:qty,estoque_medio_desejado:target,motivo:reason})})}catch(e){console.warn(e)}const d=mvpData(),old=d.inventory.find(x=>x.product.toLowerCase()===product.toLowerCase());if(old){old.qty=qty;old.target=target;old.date=new Date().toLocaleDateString('pt-BR');old.reason=reason}else d.inventory.push({product,qty,target,date:new Date().toLocaleDateString('pt-BR'),reason});saveMvp(d);refreshMvp();toast('Contagem registrada')}
-window.savePayable=async function(){const supplier=document.getElementById('billSupplier').value.trim(),due=document.getElementById('billDue').value,amount=num('billAmount'),category=document.getElementById('billCategory').value||'Sem categoria',photo=document.getElementById('billPhoto').files[0]?.name||'';if(!supplier||!due||!amount){toast('Informe fornecedor, vencimento e valor');return}try{if(supabaseStoreId)await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,fornecedor:supplier,vencimento:due,valor:amount,categoria:category,anexo_nome:photo})})}catch(e){console.warn(e)}const d=mvpData();d.payables.push({supplier,due,amount,category,photo});saveMvp(d);refreshMvp();toast('Conta a pagar cadastrada')}
+window.savePayable=async function(){const supplier=document.getElementById('billSupplier').value.trim(),due=document.getElementById('billDue').value,amount=num('billAmount'),category=document.getElementById('billCategory').value||'Sem categoria',photoFile=document.getElementById('billPhoto').files[0],photo=photoFile?.name||'';if(!supplier||!due||!amount){toast('Informe fornecedor, vencimento e valor');return}try{if(supabaseStoreId)await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,fornecedor:supplier,vencimento:due,valor:amount,categoria:category,anexo_nome:photo})})}catch(e){console.warn(e)}const d=mvpData();d.payables.push({supplier,due,amount,category,photo});saveMvp(d);refreshMvp();toast('Conta a pagar cadastrada')}
 window.saveFixedCost=async function(){const name=document.getElementById('costName').value.trim(),amount=num('costAmount'),due=document.getElementById('costDue').value;if(!name||!amount){toast('Informe descrição e valor');return}try{if(supabaseStoreId)await sbRequest('/custos_fixos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,descricao:name,valor_mensal:amount,dia_vencimento:due||null})})}catch(e){console.warn(e)}const d=mvpData();d.fixedCosts.push({name,amount,due:due||'—'});saveMvp(d);refreshMvp();toast('Custo fixo adicionado')}
 </script><script>
 function localToday(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -61,6 +61,7 @@ document.getElementById('cashEndForm')?.addEventListener('input',()=>{const diff
 document.getElementById('cashWithdrawalForm')?.addEventListener('input',()=>{const diff=num('cashEndForm')-num('cashStartForm');document.getElementById('cashPreview').textContent='Saldo do dia: '+money(diff)+' · Sangria ao fim: '+money(num('cashWithdrawalForm'))})
 </script><script>
 const SUPABASE_AUTH='https://eihbmbjcedkzjmhwrlxq.supabase.co/auth/v1';
+const SUPABASE_STORAGE='https://eihbmbjcedkzjmhwrlxq.supabase.co/storage/v1';
 let authMode='login',authToken='';
 function setAuthMode(mode){authMode=mode;document.getElementById('tabLogin').classList.toggle('active',mode==='login');document.getElementById('tabSignup').classList.toggle('active',mode==='signup');document.getElementById('signupStoreWrap').style.display=mode==='signup'?'block':'none';document.getElementById('authSubmit').textContent=mode==='signup'?'Criar conta':'Entrar na loja'}
 document.getElementById('tabLogin').onclick=()=>setAuthMode('login');document.getElementById('tabSignup').onclick=()=>setAuthMode('signup');
@@ -168,7 +169,8 @@ window.saveProductEntry=async function(){
   const cost=Number(document.getElementById('entryCost').value)||0;
   const margin=Number(document.getElementById('entryMargin').value)||0;
   const target=Number(document.getElementById('entryTarget').value)||0;
-  const photo=document.getElementById('entryPhoto').files[0]?.name||'';
+  const photoFile=document.getElementById('entryPhoto').files[0];
+  const photo=photoFile?.name||'';
   if(!name||qty<=0||cost<0){toast('Informe produto, quantidade e custo');return}
   if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase');return}
   try{
@@ -184,7 +186,8 @@ window.saveProductEntry=async function(){
       const created=await sbRequest('/produtos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,nome:name,custo_atual:cost,preco_sugerido:suggested,estoque_medio_desejado:target})});
       product=created[0];
     }
-    await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:qty,custo_unitario:cost,origem:'entrada de produtos',observacao:photo||'entrada manual'})});
+    const attachment=photoFile?await uploadAttachment(photoFile):'';
+    await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:qty,custo_unitario:cost,origem:'entrada de produtos',observacao:attachment||photo||'entrada manual'})});
     await loadRealStock();
     toast(priceChanged?'Reajuste detectado: '+money(previousCost)+' → '+money(cost)+' · preço sugerido: '+money(suggested):'Entrada registrada · preço sugerido: '+money(suggested));
     document.getElementById('productEntryForm').querySelectorAll('input').forEach(x=>{if(x.type!=='file'&&x.id!=='entryMargin')x.value='';});
@@ -276,9 +279,11 @@ window.savePayable=async function(){
   const supplier=document.getElementById('billSupplier').value.trim(),due=document.getElementById('billDue').value,amount=num('billAmount'),category=document.getElementById('billCategory').value||'Sem categoria',photo=document.getElementById('billPhoto').files[0]?.name||'';
   if(!supplier||!due||!amount){toast('Informe fornecedor, vencimento e valor');return}
   let id='';
+  let attachment='';
   try{
+    if(photoFile)attachment=await uploadAttachment(photoFile);
     if(supabaseStoreId){
-      const created=await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,fornecedor:supplier,vencimento:due,valor:amount,categoria:category,anexo_nome:photo,status:'a_vencer'})});
+      const created=await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,fornecedor:supplier,vencimento:due,valor:amount,categoria:category,anexo_nome:attachment||photo,status:'a_vencer'})});
       id=created[0]?.id||'';
     }
   }catch(e){console.warn(e);toast('Não foi possível salvar no Supabase');return}
@@ -374,4 +379,13 @@ window.readPayablePhoto=async function(){
     toast('Boleto lido; confira os dados extraídos');
   }catch(e){console.warn(e);status.textContent='Não foi possível ler a imagem.';toast('Tente uma foto mais nítida')}
 };
+</script><script>
+async function uploadAttachment(file){
+  if(!file||!supabaseStoreId)return '';
+  const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+  const path=supabaseStoreId+'/'+Date.now()+'-'+safe;
+  const r=await fetch(SUPABASE_STORAGE+'/object/petzio-anexos/'+path,{method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':file.type||'application/octet-stream','x-upsert':'false'},body:file});
+  if(!r.ok)throw new Error(await r.text());
+  return path;
+}
 </script></body></html>
