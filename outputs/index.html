@@ -57,13 +57,20 @@ async function resolveSupabaseStore(slug){
 }
 async function ensureSupabaseStore(){
   if(supabaseStoreId)return supabaseStoreId;
-  try{supabaseStoreId=await resolveSupabaseStore(activeStore)}
-  catch(e){console.warn('Busca inicial da loja indisponível; tentando associação automática',e)}
-  if(!supabaseStoreId){
-    try{
-      const result=await sbRequest('/rpc/garantir_minha_loja',{method:'POST',body:'{}'});
-      supabaseStoreId=typeof result==='string'?result:(result?.id||result?.loja_id||result);
-    }catch(e){console.warn('Vinculação automática ao Supabase indisponível',e)}
+  window.supabaseStoreError='';
+  try{
+    const result=await sbRequest('/rpc/garantir_minha_loja',{method:'POST',body:'{}'});
+    supabaseStoreId=typeof result==='string'?result:(result?.id||result?.loja_id||result);
+    if(supabaseStoreId)return supabaseStoreId;
+  }catch(e){
+    window.supabaseStoreError=e.message||String(e);
+    console.warn('RPC de vínculo da loja indisponível',e);
+  }
+  try{
+    supabaseStoreId=await resolveSupabaseStore(activeStore);
+  }catch(e){
+    window.supabaseStoreError=window.supabaseStoreError||e.message||String(e);
+    console.warn('Busca alternativa da loja indisponível',e);
   }
   return supabaseStoreId;
 }
@@ -75,7 +82,7 @@ window.saveStockCount=async function(){
   const today=new Date().toISOString().slice(0,10);
   if(!name||!Number.isFinite(qty)||qty<0){toast('Selecione o produto e informe a quantidade encontrada');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
-  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema do Supabase e entre novamente.');return}
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
   try{
     const products=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*'),normalized=name.toLowerCase().trim().replace(/\s+/g,' '),product=products.find(p=>(p.nome||'').toLowerCase().trim().replace(/\s+/g,' ')===normalized);
     if(!product){toast('Produto não encontrado no catálogo');return}
@@ -159,7 +166,7 @@ window.saveStockCount=async function(){
   const reason=document.getElementById('stockReason').value||'contagem semanal';
   if(!product||target<0||qty<0){toast('Informe produto, quantidade e estoque médio');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
-  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema do Supabase e entre novamente.');return}
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
   try{
     const q='?loja_id=eq.'+supabaseStoreId+'&nome=eq.'+encodeURIComponent(product);
     let products=await sbRequest('/produtos'+q+'&select=*');
@@ -218,7 +225,7 @@ window.saveProductEntry=async function(){
   const photo=photoFile?.name||'';
   if(!productId||qty<=0||cost<0){toast('Selecione o produto e informe quantidade e custo');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
-  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema do Supabase e entre novamente.');return}
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
   try{
     const rows=await sbRequest('/produtos?id=eq.'+productId+'&select=*');
     const product=rows[0];
@@ -624,7 +631,7 @@ window.saveProductCatalog=async function(){
   const cost=Number(document.getElementById('catalogCost').value)||0,margin=Number(document.getElementById('catalogMargin').value)||0,sale=Number(document.getElementById('catalogSale').value)||0,initial=Number(document.getElementById('catalogInitial').value)||0,min=Number(document.getElementById('catalogMin').value)||0,ideal=Number(document.getElementById('catalogIdeal').value)||0;
   if(!name){toast('Informe o nome do produto');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
-  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema do Supabase e entre novamente.');return}
+  if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
   try{
     const rows=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*'),normalized=name.toLowerCase().trim().replace(/\s+/g,' ');
     if(rows.some(p=>(p.nome||'').toLowerCase().trim().replace(/\s+/g,' ')===normalized)){toast('Este produto já está cadastrado');return}
