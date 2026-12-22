@@ -15,7 +15,8 @@ create table if not exists public.fechamentos_caixa (
   fundo_caixa numeric(12,2) not null default 0,
   caixa_final numeric(12,2) not null default 0,
   sangria numeric(12,2) not null default 0,
-  entradas numeric(12,2) generated always as (caixa_final - fundo_caixa) stored,
+  entradas_cartao numeric(12,2) not null default 0,
+  entradas numeric(12,2) generated always as ((caixa_final + sangria - fundo_caixa) + entradas_cartao) stored,
   observacao text,
   created_at timestamptz not null default now()
 );
@@ -55,8 +56,9 @@ create table if not exists public.custos_fixos (
 
 -- Migração para fechamentos já existentes
 alter table public.fechamentos_caixa add column if not exists sangria numeric(12,2) not null default 0;
+alter table public.fechamentos_caixa add column if not exists entradas_cartao numeric(12,2) not null default 0;
 alter table public.fechamentos_caixa drop column if exists entradas;
-alter table public.fechamentos_caixa add column entradas numeric(12,2) generated always as (caixa_final - fundo_caixa) stored;
+alter table public.fechamentos_caixa add column entradas numeric(12,2) generated always as ((caixa_final + sangria - fundo_caixa) + entradas_cartao) stored;
 
 -- Relaciona cada conta autenticada a uma única loja.
 create table if not exists public.usuarios_lojas (
