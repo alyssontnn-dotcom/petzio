@@ -187,6 +187,7 @@ window.saveProductEntry=async function(){
       product=created[0];
     }
     const attachment=photoFile?await uploadAttachment(photoFile):'';
+    await sbRequest('/produto_custos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,custo_unitario:cost,anexo_caminho:attachment||null})});
     await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:qty,custo_unitario:cost,origem:'entrada de produtos',observacao:attachment||photo||'entrada manual'})});
     await loadRealStock();
     toast(priceChanged?'Reajuste detectado: '+money(previousCost)+' → '+money(cost)+' · preço sugerido: '+money(suggested):'Entrada registrada · preço sugerido: '+money(suggested));
