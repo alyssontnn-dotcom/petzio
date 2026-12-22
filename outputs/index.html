@@ -123,7 +123,7 @@ if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script><script>
 (function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=authToken;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
 </script><script>
-async async function loadRealStock(){
+async function loadRealStock(){
   if(!supabaseStoreId)return;
   try{
     const q='?loja_id=eq.'+supabaseStoreId;
@@ -256,7 +256,7 @@ window.readInvoicePhoto=async function(){
   if(!window.Tesseract){toast('Leitor de nota ainda carregando');return}
   status.textContent='Lendo a foto...';
   try{
-    const result=await Tesseract.recognize(file,'por',{logger:m=>{if(m.status==='recognizing text')status.textContent='Lendo a foto: '+Math.round((m.progress||0)*100)+'%'}}});
+    const result=await Tesseract.recognize(file,'por',{logger:m=>{if(m.status==='recognizing text')status.textContent='Lendo a foto: '+Math.round((m.progress||0)*100)+'%'}});
     const text=result.data.text||'';
     const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.length>3);
     const ignored=/^(nota|cnpj|cpf|data|total|valor|subtotal|endereço|fone|telefone|icms|imposto|mercadoria|quantidade|qtd)/i;
@@ -299,7 +299,7 @@ function payableState(x){
   const today=new Date().toISOString().slice(0,10);
   return x.due<today?{label:'Vencida',cls:'status critical'}:x.due===today?{label:'Vence hoje',cls:'status critical'}:{label:'A vencer',cls:'status pending'};
 }
-function let payableRange=0;
+let payableRange=0;
 window.setPayableRange=function(days){
   payableRange=Number(days)||0;
   document.querySelectorAll('[data-payable-range]').forEach(x=>x.classList.toggle('active',Number(x.dataset.payableRange)===payableRange));
@@ -403,7 +403,7 @@ window.saveStockCount=async function(){
     console.warn(e);
     toast('Não foi possível salvar a contagem: '+(e.message||'verifique o Supabase'));
   }
-}};
+};
 </script><script>
 window.sendPasswordRecovery=async function(){
   const email=document.getElementById('loginEmail').value.trim().toLowerCase();
@@ -553,14 +553,17 @@ window.refreshMvp=function(){previousStockTableRefresh();renderStockMainTable()}
 </script><script>
 let stockFilter='todos';
 function stockStatus(x){const qty=Number(x.qty||0),min=Number(x.min||0),ideal=Number(x.ideal||x.target||0);return qty<min?'repor':qty>ideal?'excesso':'media'}
-function setStockFilter(filter){stockFilter=filter;document.querySelectorAll('[data-stock-filter]').forEach(b=>b.classList.toggle('active',b.dataset.stockFilter===filter));renderStockMainTableV2()}
+function setStockFilter(filter){stockFilter=filter;document.querySelectorAll('[data-stock-filter]').forEach(x=>x.classList.toggle('active',x.dataset.stockFilter===filter));renderStockMainTableV2()}
 function renderStockMainTableV2(){
   const rows=mvpData().inventory||[],search=(document.getElementById('stockSearch')?.value||'').toLowerCase();
   const filtered=rows.filter(x=>{const st=stockStatus(x),text=[x.product,x.brand,x.category,x.supplier].join(' ').toLowerCase();return (stockFilter==='todos'||st===stockFilter||(stockFilter==='sem'&&!x.date))&&text.includes(search)});
   const el=document.getElementById('stockMainRows');
-  if(el)el.innerHTML=filtered.map(x=>{const cost=Number(x.cost||0),sale=Number(x.sale||0),profit=sale-cost,margin=sale?profit/sale*100:0,ideal=Number(x.ideal||x.target||0),min=Number(x.min||0),qty=Number(x.qty||0),buy=Math.max(0,ideal-qty),value=buy*cost,st=stockStatus(x),label=st==='repor'?'Repor':st==='excesso'?'Excesso':'Na média';return '<tr onclick="openStockDetail(\\''+encodeURIComponent(x.id||x.product)+'\\')" style="cursor:pointer"><td>'+x.product+'</td><td>'+(x.brand||'—')+'</td><td>'+(x.category||'—')+'</td><td>'+(x.supplier||'—')+'</td><td>'+money(cost)+'</td><td>'+money(sale)+'</td><td>'+money(profit)+'</td><td>'+margin.toFixed(1).replace('.',',')+'%</td><td>'+qty+'</td><td>'+min+'</td><td>'+ideal+'</td><td>'+buy+'</td><td><em class="status '+(st==='repor'?'critical':st==='excesso'?'pending':'')+'">'+label+'</em></td><td>'+money(value)+'</td></tr>'}).join('')||'<tr><td colspan="14">Nenhum produto encontrado.</td></tr>';
+  if(el)el.innerHTML=filtered.map(x=>{
+    const cost=Number(x.cost||0),sale=Number(x.sale||0),profit=sale-cost,margin=sale?profit/sale*100:0,ideal=Number(x.ideal||x.target||0),min=Number(x.min||0),qty=Number(x.qty||0),buy=Math.max(0,ideal-qty),value=buy*cost,st=stockStatus(x),label=st==='repor'?'Repor':st==='excesso'?'Excesso':'Na média';
+    return '<tr data-stock-key="'+encodeURIComponent(x.id||x.product)+'" onclick="openStockDetail(this.dataset.stockKey)" style="cursor:pointer"><td>'+x.product+'</td><td>'+(x.brand||'—')+'</td><td>'+(x.category||'—')+'</td><td>'+(x.supplier||'—')+'</td><td>'+money(cost)+'</td><td>'+money(sale)+'</td><td>'+money(profit)+'</td><td>'+margin.toFixed(1).replace('.',',')+'%</td><td>'+qty+'</td><td>'+min+'</td><td>'+ideal+'</td><td>'+buy+'</td><td><em class="status '+(st==='repor'?'critical':st==='excesso'?'pending':'')+'">'+label+'</em></td><td>'+money(value)+'</td></tr>';
+  }).join('')||'<tr><td colspan="14">Nenhum produto encontrado.</td></tr>';
   const total=rows.length,critical=rows.filter(x=>stockStatus(x)==='repor').length,excess=rows.filter(x=>stockStatus(x)==='excesso').length,value=rows.reduce((s,x)=>s+Number(x.qty||0)*Number(x.cost||0),0);
-  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v};set('stockTotal',total);set('stockValue',money(value));set('stockCritical',critical);set('stockExcess',excess);
+  const set=(id,v)=>{const item=document.getElementById(id);if(item)item.textContent=v};set('stockTotal',total);set('stockValue',money(value));set('stockCritical',critical);set('stockExcess',excess);
   const alert=document.getElementById('stockAlertText');if(alert){const alerts=rows.filter(x=>stockStatus(x)==='repor'||stockStatus(x)==='excesso');alert.innerHTML=alerts.length?alerts.map(x=>'<div style="padding:7px 0;border-top:1px solid var(--line)"><strong>'+x.product+'</strong> · '+(stockStatus(x)==='repor'?'Abaixo do mínimo — faltam '+Math.max(0,Number(x.ideal||0)-Number(x.qty||0))+' unidade(s)':'Acima do ideal')+'</div>').join(''):'Nenhum alerta. Todos os produtos estão dentro dos parâmetros cadastrados.';}
 }
 window.openStockDetail=async function(encoded){
@@ -605,7 +608,6 @@ window.showEntryProduct=function(){
   if(cost&&row&&(!cost.value||Number(cost.value)===0))cost.value=Number(row.cost||0).toFixed(2);
 };
 </script><script>
-function openNewProductForm</script><script>
 function openNewProductForm(){
   mvpGo('catalog');
   setTimeout(function(){document.getElementById('catalogProductForm')?.scrollIntoView({behavior:'smooth',block:'start'});document.getElementById('catalogName')?.focus()},80);
