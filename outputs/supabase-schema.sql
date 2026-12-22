@@ -88,6 +88,40 @@ create policy "public write contas" on public.contas_pagar for insert with check
 create policy "public read custos" on public.custos_fixos for select using (true);
 create policy "public write custos" on public.custos_fixos for insert with check (true);
 
+
+-- Vincula cada usuário a uma única loja no momento do cadastro
+create table if not exists public.usuarios_lojas (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  role text not null default 'admin',
+  created_at timestamptz not null default now()
+);
+
+alter table public.usuarios_lojas enable row level security;
+drop policy if exists "user reads own store link" on public.usuarios_lojas;
+create policy "user reads own store link" on public.usuarios_lojas for select using (auth.uid() = user_id);
+
+create or replace function public.vincular_usuario_loja()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $func$
+begin
+  insert into public.usuarios_lojas (user_id, loja_id)
+  select new.id, l.id
+  from public.lojas l
+  where l.slug = new.raw_user_meta_data->>'loja_slug'
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$func$;
+
+drop trigger if exists on_auth_user_created_petzio on auth.users;
+create trigger on_auth_user_created_petzio
+after insert on auth.users
+for each row execute procedure public.vincular_usuario_loja();
+
 insert into public.lojas (nome,slug) values
 ('Petz & Cia','petz-cia'),
 ('Mundo Animal','mundo-animal')
