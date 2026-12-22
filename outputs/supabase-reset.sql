@@ -1,6 +1,3 @@
--- Petzio · reset dos dados operacionais
--- Mantém as contas de login e as lojas cadastradas.
-delete from public.fechamentos_caixa;
-delete from public.contagens_estoque;
-delete from public.contas_pagar;
-delete from public.custos_fixos;
+-- Petzio · reset total dos dados operacionais
+-- Mantém contas de login e lojas.
+truncate table public.fechamentos_caixa, public.contagens_estoque, public.contas_pagar, public.custos_fixos restart identity cascade;
