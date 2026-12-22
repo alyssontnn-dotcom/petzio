@@ -123,7 +123,7 @@ if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script><script>
 (function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=authToken;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
 </script><script>
-async function loadRealStock(){
+async async function loadRealStock(){
   if(!supabaseStoreId)return;
   try{
     const q='?loja_id=eq.'+supabaseStoreId;
@@ -373,44 +373,37 @@ window.saveFixedCost=async function(){
 };
 </script><script>
 window.saveStockCount=async function(){
-  const name=document.getElementById('stockProduct').value.trim();
-  const qty=Number(document.getElementById('stockQty').value)||0;
-  const target=Number(document.getElementById('stockTarget').value)||0;
-  const reason=document.getElementById('stockReason').value||'contagem';
+  const name=document.getElementById('stockProduct')?.value||'';
+  const qty=Number(document.getElementById('stockQty')?.value);
   const today=new Date().toISOString().slice(0,10);
-  if(!name||qty<0||target<0){toast('Informe produto, quantidade e estoque médio');return}
+  if(!name||!Number.isFinite(qty)||qty<0){toast('Selecione o produto e informe a quantidade encontrada');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
-  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema do Supabase e entre novamente.');return}
+  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase. Execute o schema e entre novamente.');return}
   try{
-    const productRows=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
-    const normalizedCountName=name.toLowerCase().trim().replace(/\\s+/g,' ');
-    let product=productRows.find(p=>(p.nome||'').toLowerCase().trim().replace(/\\s+/g,' ')===normalizedCountName);
-    if(!product){
-      const created=await sbRequest('/produtos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,nome:name,estoque_medio_desejado:target})});
-      product=created[0];
-    }else{
-      await sbRequest('/produtos?id=eq.'+product.id,{method:'PATCH',body:JSON.stringify({estoque_medio_desejado:target})});
-    }
+    const products=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
+    const normalized=name.toLowerCase().trim().replace(/\s+/g,' ');
+    const product=products.find(p=>(p.nome||'').toLowerCase().trim().replace(/\s+/g,' ')===normalized);
+    if(!product){toast('Produto não encontrado no catálogo');return}
+    const target=Number(product.estoque_medio_desejado||product.quantidade_ideal||0);
     const previous=await sbRequest('/contagens_estoque?loja_id=eq.'+supabaseStoreId+'&produto=eq.'+encodeURIComponent(name)+'&contado_em=lt.'+today+'&select=*&order=contado_em.desc&limit=1');
-    const prev=previous[0];
-    const from=prev?.contado_em||'1900-01-01';
+    const prev=previous[0],from=prev?.contado_em||'1900-01-01';
     const moves=await sbRequest('/movimentacoes_estoque?loja_id=eq.'+supabaseStoreId+'&produto_id=eq.'+product.id+'&ocorrido_em=gt.'+from+'&ocorrido_em=lt.'+today+'&select=tipo,quantidade');
     const inbound=moves.filter(x=>x.tipo==='entrada'||x.tipo==='devolucao').reduce((s,x)=>s+Math.abs(Number(x.quantidade||0)),0);
     const outbound=moves.filter(x=>['venda','perda','vencimento','uso_interno'].includes(x.tipo)).reduce((s,x)=>s+Math.abs(Number(x.quantidade||0)),0);
-    const previousQty=prev?Number(prev.quantidade||0):0;
-    const expected=previousQty+inbound-outbound;
+    const expected=(prev?Number(prev.quantidade||0):0)+inbound-outbound;
     const difference=expected-qty;
-    const typeMap={perda:'perda',vencimento:'vencimento',uso:'uso_interno',devolucao:'devolucao',ajuste:'ajuste',contagem:'venda'};
-    const movementType=typeMap[reason]||'ajuste';
-    if(difference!==0){
-      const movementQty=reason==='contagem'?(difference>0?-difference:difference):movementType==='devolucao'?Math.abs(difference):-Math.abs(difference);
-      await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:movementType,quantidade:movementQty,origem:'comparação de contagens',observacao:reason==='contagem'?'Diferença presumida como venda':reason})});
-    }
-    await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:name,quantidade:qty,estoque_medio_desejado:target,motivo:reason})});
+    if(difference!==0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'ajuste',quantidade:-difference,origem:'comparação de contagens',observacao:'Diferença identificada na contagem'})});
+    await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:name,quantidade:qty,estoque_medio_desejado:target,motivo:'contagem semanal'})});
     await loadRealStock();
-    toast(difference>0&&reason==='contagem'?'Contagem salva · possível venda: '+difference:'Contagem salva · diferença registrada');
-  }catch(e){console.warn(e);toast('Não foi possível comparar a contagem no Supabase')}
-};
+    document.getElementById('stockProduct').value='';
+    document.getElementById('stockQty').value='';
+    document.getElementById('stockExpected').textContent='Selecione um produto para ver o estoque esperado.';
+    toast(difference?'Contagem salva · ajuste de '+Math.abs(difference)+' unidade(s) registrado':'Contagem salva · sem diferença');
+  }catch(e){
+    console.warn(e);
+    toast('Não foi possível salvar a contagem: '+(e.message||'verifique o Supabase'));
+  }
+}};
 </script><script>
 window.sendPasswordRecovery=async function(){
   const email=document.getElementById('loginEmail').value.trim().toLowerCase();
