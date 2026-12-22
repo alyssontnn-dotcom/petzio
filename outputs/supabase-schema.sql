@@ -329,7 +329,8 @@ for delete using (
 
 create unique index if not exists fechamentos_loja_data_idx on public.fechamentos_caixa (loja_id, data);
 
--- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.create or replace function public.garantir_minha_loja()
+-- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
+create or replace function public.garantir_minha_loja()
 returns uuid
 language plpgsql
 security definer
