@@ -176,6 +176,8 @@ window.saveProductEntry=async function(){
     const rows=await sbRequest(q);
     const suggested=Number((cost*(1+margin/100)).toFixed(2));
     let product=rows[0];
+    const previousCost=product?Number(product.custo_atual||0):0;
+    const priceChanged=product&&previousCost!==cost;
     if(product){
       await sbRequest('/produtos?id=eq.'+product.id,{method:'PATCH',body:JSON.stringify({custo_atual:cost,preco_sugerido:suggested,estoque_medio_desejado:target||product.estoque_medio_desejado})});
     }else{
@@ -184,7 +186,7 @@ window.saveProductEntry=async function(){
     }
     await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:qty,custo_unitario:cost,origem:'entrada de produtos',observacao:photo||'entrada manual'})});
     await loadRealStock();
-    toast('Entrada registrada · preço sugerido: '+money(suggested));
+    toast(priceChanged?'Reajuste detectado: '+money(previousCost)+' → '+money(cost)+' · preço sugerido: '+money(suggested):'Entrada registrada · preço sugerido: '+money(suggested));
     document.getElementById('productEntryForm').querySelectorAll('input').forEach(x=>{if(x.type!=='file'&&x.id!=='entryMargin')x.value='';});
   }catch(e){console.warn(e);toast('Não foi possível registrar a entrada no Supabase')}
 };
