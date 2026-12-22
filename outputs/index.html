@@ -35,7 +35,7 @@ function saveFixedCost(){const name=document.getElementById('costName').value.tr
 document.getElementById('cashEndForm')?.addEventListener('input',()=>{const el=document.getElementById('cashPreview');const diff=num('cashEndForm')-num('cashStartForm');el.textContent='Entradas calculadas: '+money(diff)});
 </script><script>
 const SUPABASE_REST='https://eihbmbjcedkzjmhwrlxq.supabase.co/rest/v1';
-let SUPABASE_KEY='sb_publishable_ZHC55mVMf2tBoRzCDY6zRg_vkmf_8QS';
+let SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpaGJtYmpjZWRremptaHdybHhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2MDQ4NDksImV4cCI6MjExMjE4MDg0OX0.ekxUYTgpbfzkfoLOCnBm1wCey93TyqFgoacD_IUAmig';
 const SUPABASE_PUBLIC_KEY=SUPABASE_KEY;
 let supabaseStoreId=null;
 async function sbRequest(path,options={}){const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?[]:r.json()}
