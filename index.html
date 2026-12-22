@@ -496,7 +496,7 @@ const previousCashRender=window.renderCashRows;
 window.renderCashRows=function(){
   const cr=document.getElementById('cashRows');if(!cr)return;
   const rows=mvpData().cashClosings.slice().sort((a,b)=>b.date.localeCompare(a.date));
-  cr.innerHTML=rows.map(x=>'<tr><td>'+x.date+'</td><td>'+money(x.start)+'</td><td>'+money(x.end)+'</td><td>'+money(x.withdrawal||0)+'</td><td>'+money(x.cashIncome==null?(Number(x.end||0)+Number(x.withdrawal||0)-Number(x.start||0)):x.cashIncome)+'</td><td>'+money(x.card||0)+'</td><td>'+money(x.income)+'</td><td><button class="pill" onclick="editCash(\''+encodeURIComponent(x.id||x.date)+'\')">Editar</button> <button class="pill" onclick="deleteCash(\''+encodeURIComponent(x.id||x.date)+'\')">Excluir</button></td></tr>').join('')||'<tr><td colspan="7">Nenhum fechamento registrado.</td></tr>';
+  cr.innerHTML=rows.map(x=>'<tr><td>'+x.date+'</td><td>'+money(x.start)+'</td><td>'+money(x.end)+'</td><td>'+money(x.withdrawal||0)+'</td><td>'+money(x.cashIncome==null?(Number(x.end||0)+Number(x.withdrawal||0)-Number(x.start||0)):x.cashIncome)+'</td><td>'+money(x.card||0)+'</td><td>'+money(x.income)+'</td><td><button class="pill" onclick="editCash(\''+encodeURIComponent(x.id||x.date)+'\')">Editar</button> <button class="pill" onclick="deleteCash(\''+encodeURIComponent(x.id||x.date)+'\')">Excluir</button></td></tr>').join('')||'<tr><td colspan="8">Nenhum fechamento registrado.</td></tr>';
 };
 </script><script>
 function renderStockMainTable(){
