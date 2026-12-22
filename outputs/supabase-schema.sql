@@ -257,6 +257,18 @@ drop policy if exists "loja grava movimentações" on public.movimentacoes_estoq
 drop policy if exists "loja altera movimentações" on public.movimentacoes_estoque;
 drop policy if exists "loja exclui movimentações" on public.movimentacoes_estoque;
 
+-- Permissões de tabela para o papel autenticado.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.lojas to authenticated;
+grant select, insert, update, delete on public.usuarios_lojas to authenticated;
+grant select, insert, update, delete on public.fechamentos_caixa to authenticated;
+grant select, insert, update, delete on public.contagens_estoque to authenticated;
+grant select, insert, update, delete on public.contas_pagar to authenticated;
+grant select, insert, update, delete on public.custos_fixos to authenticated;
+grant select, insert, update, delete on public.produtos to authenticated;
+grant select, insert, update, delete on public.movimentacoes_estoque to authenticated;
+grant select, insert, update, delete on public.produto_custos to authenticated;
+
 create policy "loja lê produtos" on public.produtos
 for select using (loja_id = public.minha_loja_id());
 create policy "loja grava produtos" on public.produtos
