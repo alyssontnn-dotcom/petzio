@@ -60,16 +60,38 @@ alter table public.custos_fixos enable row level security;
 
 -- Para o protótipo com chave publicável, as operações abaixo ficam liberadas.
 -- Antes de produção, substitua por policies baseadas em auth.uid() e usuarios_lojas.
-create policy if not exists "public read lojas" on public.lojas for select using (true);
-create policy if not exists "public write lojas" on public.lojas for insert with check (true);
-create policy if not exists "public read fechamentos" on public.fechamentos_caixa for select using (true);
-create policy if not exists "public write fechamentos" on public.fechamentos_caixa for insert with check (true);
-create policy if not exists "public read contagens" on public.contagens_estoque for select using (true);
-create policy if not exists "public write contagens" on public.contagens_estoque for insert with check (true);
-create policy if not exists "public read contas" on public.contas_pagar for select using (true);
-create policy if not exists "public write contas" on public.contas_pagar for insert with check (true);
-create policy if not exists "public read custos" on public.custos_fixos for select using (true);
-create policy if not exists "public write custos" on public.custos_fixos for insert with check (true);
+do $ begin
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='lojas' and policyname='public read lojas') then
+    create policy "public read lojas" on public.lojas for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='lojas' and policyname='public write lojas') then
+    create policy "public write lojas" on public.lojas for insert with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='fechamentos_caixa' and policyname='public read fechamentos') then
+    create policy "public read fechamentos" on public.fechamentos_caixa for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='fechamentos_caixa' and policyname='public write fechamentos') then
+    create policy "public write fechamentos" on public.fechamentos_caixa for insert with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='contagens_estoque' and policyname='public read contagens') then
+    create policy "public read contagens" on public.contagens_estoque for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='contagens_estoque' and policyname='public write contagens') then
+    create policy "public write contagens" on public.contagens_estoque for insert with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='contas_pagar' and policyname='public read contas') then
+    create policy "public read contas" on public.contas_pagar for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='contas_pagar' and policyname='public write contas') then
+    create policy "public write contas" on public.contas_pagar for insert with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='custos_fixos' and policyname='public read custos') then
+    create policy "public read custos" on public.custos_fixos for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='custos_fixos' and policyname='public write custos') then
+    create policy "public write custos" on public.custos_fixos for insert with check (true);
+  end if;
+end $;
 
 insert into public.lojas (nome,slug) values
 ('Petz & Cia','petz-cia'),
