@@ -211,4 +211,63 @@ where not exists (
 )
 on conflict (user_id) do nothing;
 
+-- Produtos e movimentações reais de estoque.
+create table if not exists public.produtos (
+  id uuid primary key default gen_random_uuid(),
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  nome text not null,
+  sku text,
+  custo_atual numeric(12,2) not null default 0,
+  preco_sugerido numeric(12,2) not null default 0,
+  estoque_medio_desejado numeric(12,3) not null default 0,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists produtos_loja_nome_idx
+on public.produtos (loja_id, lower(nome));
+
+create table if not exists public.movimentacoes_estoque (
+  id uuid primary key default gen_random_uuid(),
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  produto_id uuid not null references public.produtos(id) on delete cascade,
+  tipo text not null check (tipo in ('entrada','venda','perda','vencimento','uso_interno','devolucao','ajuste')),
+  quantidade numeric(12,3) not null,
+  custo_unitario numeric(12,2),
+  origem text,
+  ocorrido_em date not null default current_date,
+  observacao text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.produtos enable row level security;
+alter table public.movimentacoes_estoque enable row level security;
+
+drop policy if exists "loja lê produtos" on public.produtos;
+drop policy if exists "loja grava produtos" on public.produtos;
+drop policy if exists "loja altera produtos" on public.produtos;
+drop policy if exists "loja exclui produtos" on public.produtos;
+drop policy if exists "loja lê movimentações" on public.movimentacoes_estoque;
+drop policy if exists "loja grava movimentações" on public.movimentacoes_estoque;
+drop policy if exists "loja altera movimentações" on public.movimentacoes_estoque;
+drop policy if exists "loja exclui movimentações" on public.movimentacoes_estoque;
+
+create policy "loja lê produtos" on public.produtos
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava produtos" on public.produtos
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera produtos" on public.produtos
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui produtos" on public.produtos
+for delete using (loja_id = public.minha_loja_id());
+
+create policy "loja lê movimentações" on public.movimentacoes_estoque
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava movimentações" on public.movimentacoes_estoque
+for insert with check (loja_id = public.minha_loja_id());
+create policy "loja altera movimentações" on public.movimentacoes_estoque
+for update using (loja_id = public.minha_loja_id()) with check (loja_id = public.minha_loja_id());
+create policy "loja exclui movimentações" on public.movimentacoes_estoque
+for delete using (loja_id = public.minha_loja_id());
+
 -- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
