@@ -56,13 +56,14 @@ async function resolveSupabaseStore(slug){
 }
 async function ensureSupabaseStore(){
   if(supabaseStoreId)return supabaseStoreId;
-  try{
-    supabaseStoreId=await resolveSupabaseStore(activeStore);
-    if(!supabaseStoreId){
+  try{supabaseStoreId=await resolveSupabaseStore(activeStore)}
+  catch(e){console.warn('Busca inicial da loja indisponível; tentando associação automática',e)}
+  if(!supabaseStoreId){
+    try{
       const result=await sbRequest('/rpc/garantir_minha_loja',{method:'POST',body:'{}'});
       supabaseStoreId=typeof result==='string'?result:(result?.id||result?.loja_id||result);
-    }
-  }catch(e){console.warn('Vinculação automática ao Supabase indisponível',e)}
+    }catch(e){console.warn('Vinculação automática ao Supabase indisponível',e)}
+  }
   return supabaseStoreId;
 }
 async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=eq.'+supabaseStoreId;const [cash,stock,bills,costs]=await Promise.all([sbRequest('/fechamentos_caixa'+q+'&select=*&order=data.desc'),sbRequest('/contagens_estoque'+q+'&select=*&order=contado_em.desc'),sbRequest('/contas_pagar'+q+'&select=*&order=vencimento.asc'),sbRequest('/custos_fixos'+q+'&select=*&order=created_at.desc')]);const d=mvpData();d.cashClosings=cash.map(x=>({id:x.id,date:x.data,start:x.fundo_caixa,end:x.caixa_final,withdrawal:x.sangria||0,card:x.entradas_cartao||0,income:x.entradas==null?(Number(x.caixa_final||0)-Number(x.fundo_caixa||0)+Number(x.entradas_cartao||0)):x.entradas,diff:0}));d.inventory=stock.map(x=>({product:x.produto,qty:x.quantidade,target:x.estoque_medio_desejado,date:x.contado_em,reason:x.motivo}));d.payables=bills.map(x=>({id:x.id,supplier:x.fornecedor,due:x.vencimento,amount:x.valor,category:x.categoria||'',photo:x.anexo_nome||'',status:x.status||'a_vencer',parcelaAtual:x.parcela_atual||null,numeroParcelas:x.numero_parcelas||null,grupoParcelamento:x.grupo_parcelamento||null}));d.fixedCosts=costs.map(x=>({name:x.descricao,amount:x.valor_mensal,due:x.dia_vencimento||'—'}));saveMvp(d);refreshMvp();toast('Dados sincronizados com Supabase')}catch(e){console.warn('Supabase offline',e);toast('Supabase ainda não está configurado; usando dados locais')}}
