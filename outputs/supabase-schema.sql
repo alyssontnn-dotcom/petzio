@@ -329,4 +329,48 @@ for delete using (
 
 create unique index if not exists fechamentos_loja_data_idx on public.fechamentos_caixa (loja_id, data);
 
--- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
+-- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.create or replace function public.garantir_minha_loja()
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $func$
+declare
+  uid uuid := auth.uid();
+  loja uuid;
+  nome_loja text;
+  slug_loja text;
+begin
+  if uid is null then
+    raise exception 'Usuário não autenticado';
+  end if;
+
+  select loja_id into loja
+  from public.usuarios_lojas
+  where user_id = uid
+  limit 1;
+
+  if loja is not null then
+    return loja;
+  end if;
+
+  nome_loja := coalesce((select raw_user_meta_data->>'loja_nome' from auth.users where id = uid), 'Minha loja');
+  slug_loja := coalesce((select raw_user_meta_data->>'loja_slug' from auth.users where id = uid), replace(uid::text, '-', ''));
+
+  insert into public.lojas (nome, slug)
+  values (nome_loja, slug_loja)
+  on conflict (slug) do update set nome = excluded.nome
+  returning id into loja;
+
+  insert into public.usuarios_lojas (user_id, loja_id)
+  values (uid, loja)
+  on conflict (user_id) do update set loja_id = excluded.loja_id;
+
+  return loja;
+end;
+$func$;
+
+revoke all on function public.garantir_minha_loja() from public;
+grant execute on function public.garantir_minha_loja() to authenticated;
+
+
