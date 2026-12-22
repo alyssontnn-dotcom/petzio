@@ -643,7 +643,7 @@ window.saveProductCatalog=async function(){
     document.getElementById('catalogProductForm').querySelectorAll('input').forEach(x=>{if(!x.readOnly&&x.id!=='catalogMargin')x.value='';});
     document.getElementById('catalogMargin').value='40';updateCatalogPreview();toast('Produto cadastrado no catálogo');
     setTimeout(()=>mvpGo('stock'),300);
-  }catch(e){console.warn(e);toast('Não foi possível cadastrar o produto')}
+  }catch(e){console.warn(e);toast('Estoque: '+(e.message||'não foi possível cadastrar o produto'))}
 };
 </script><script>
 function updateCashIncomeHighlight(){
