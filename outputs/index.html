@@ -346,8 +346,10 @@ const previousPayableSave=window.savePayable;
 window.savePayable=async function(){
   const supplier=document.getElementById('billSupplier').value.trim(),due=document.getElementById('billDue').value,amount=num('billAmount'),installments=Math.max(1,Math.floor(Number(document.getElementById('billInstallments').value)||1)),category=document.getElementById('billCategory').value||'Sem categoria',photoFile=document.getElementById('billPhoto').files[0],photo=photoFile?.name||'';
   if(!supplier||!due||!amount){toast('Informe fornecedor, vencimento e valor total');return}
-  let attachment='';
   try{
+    await ensureSupabaseStore();
+    if(!supabaseStoreId)throw new Error(window.supabaseStoreError||'loja não vinculada ao Supabase');
+    let attachment='';
     if(photoFile)attachment=await uploadAttachment(photoFile);
     const group=(crypto.randomUUID?crypto.randomUUID():'parc-'+Date.now());
     const totalCents=Math.round(amount*100),base=Math.floor(totalCents/installments),rest=totalCents-base*installments;
@@ -355,14 +357,13 @@ window.savePayable=async function(){
       const date=new Date(due+'T00:00:00');date.setMonth(date.getMonth()+i);
       return {loja_id:supabaseStoreId,fornecedor:supplier,vencimento:date.toISOString().slice(0,10),valor:(base+(i===installments-1?rest:0))/100,categoria:category,anexo_nome:attachment||photo,status:'a_vencer',grupo_parcelamento:group,parcela_atual:i+1,numero_parcelas:installments};
     });
-    let created=[];
-    if(supabaseStoreId)created=await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify(payload)});
+    const created=await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify(payload)});
     const d=mvpData();
     payload.forEach((x,i)=>d.payables.push({id:created[i]?.id||'',supplier,due:x.vencimento,amount:x.valor,category,photo:attachment||photo,status:'a_vencer',parcelaAtual:i+1,numeroParcelas:installments,grupoParcelamento:group}));
     saveMvp(d);refreshMvp();
     document.getElementById('billSupplier').value='';document.getElementById('billDue').value='';document.getElementById('billAmount').value='';document.getElementById('billInstallments').value='1';document.getElementById('billCategory').value='';document.getElementById('billPhoto').value='';
     toast(installments>1?installments+' parcelas cadastradas':'Conta a pagar cadastrada');
-  }catch(e){console.warn(e);toast('Não foi possível salvar a conta ou as parcelas')}
+  }catch(e){console.warn(e);toast('Contas a pagar: '+(e.message||'não foi possível salvar a conta'))}
 };
 window.saveFixedCost=async function(){
   const name=document.getElementById('costName').value.trim(),amount=num('costAmount'),due=Number(document.getElementById('costDue').value)||null;
