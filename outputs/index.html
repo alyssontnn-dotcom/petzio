@@ -39,7 +39,7 @@ let SUPABASE_KEY='sb_publishable_ZHC55mVMf2tBoRzCDY6zRg_vkmf_8QS';
 let supabaseStoreId=null;
 async function sbRequest(path,options={}){const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?[]:r.json()}
 async function resolveSupabaseStore(slug){const rows=await sbRequest('/lojas?slug=eq.'+encodeURIComponent(slug)+'&select=id');return rows[0]?.id||null}
-async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=eq.'+supabaseStoreId;const [cash,stock,bills,costs]=await Promise.all([sbRequest('/fechamentos_caixa'+q+'&select=*&order=data.desc'),sbRequest('/contagens_estoque'+q+'&select=*&order=contado_em.desc'),sbRequest('/contas_pagar'+q+'&select=*&order=vencimento.asc'),sbRequest('/custos_fixos'+q+'&select=*&order=created_at.desc')]);const d=mvpData();d.cashClosings=cash.map(x=>({date:x.data,start:x.fundo_caixa,end:x.caixa_final,income:x.entradas,diff:0}));d.inventory=stock.map(x=>({product:x.produto,qty:x.quantidade,target:x.estoque_medio_desejado,date:x.contado_em,reason:x.motivo}));d.payables=bills.map(x=>({supplier:x.fornecedor,due:x.vencimento,amount:x.valor,category:x.categoria||'',photo:x.anexo_nome||''}));d.fixedCosts=costs.map(x=>({name:x.descricao,amount:x.valor_mensal,due:x.dia_vencimento||'—'}));saveMvp(d);refreshMvp();toast('Dados sincronizados com Supabase')}catch(e){console.warn('Supabase offline',e);toast('Supabase ainda não está configurado; usando dados locais')}}
+async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=eq.'+supabaseStoreId;const [cash,stock,bills,costs]=await Promise.all([sbRequest('/fechamentos_caixa'+q+'&select=*&order=data.desc'),sbRequest('/contagens_estoque'+q+'&select=*&order=contado_em.desc'),sbRequest('/contas_pagar'+q+'&select=*&order=vencimento.asc'),sbRequest('/custos_fixos'+q+'&select=*&order=created_at.desc')]);const d=mvpData();d.cashClosings=cash.map(x=>({date:x.data,start:x.fundo_caixa,end:x.caixa_final,income:x.entradas,diff:0}));d.inventory=stock.map(x=>({product:x.produto,qty:x.quantidade,target:x.estoque_medio_desejado,date:x.contado_em,reason:x.motivo}));d.payables=bills.map(x=>({id:x.id,supplier:x.fornecedor,due:x.vencimento,amount:x.valor,category:x.categoria||'',photo:x.anexo_nome||'',status:x.status||'a_vencer'}));d.fixedCosts=costs.map(x=>({name:x.descricao,amount:x.valor_mensal,due:x.dia_vencimento||'—'}));saveMvp(d);refreshMvp();toast('Dados sincronizados com Supabase')}catch(e){console.warn('Supabase offline',e);toast('Supabase ainda não está configurado; usando dados locais')}}
 window.enterStore=async function(name){activeStore=name;localStorage.setItem('petzio-active-store',name);if(!localStorage.getItem(storeKey(name)))saveMvp({store:name,cashClosings:[],inventory:[],payables:[],fixedCosts:[]});document.getElementById('storeName').textContent=storeNames[name];document.getElementById('loginScreen').style.display='none';document.getElementById('appShell').style.display='flex';try{supabaseStoreId=await resolveSupabaseStore(name);if(supabaseStoreId)await pullSupabase()}catch(e){console.warn(e)}refreshMvp();toast('Entrou em '+storeNames[name])}
 window.saveCashForm=async function(){const start=num('cashStartForm'),end=num('cashEndForm'),date=document.getElementById('cashDate').value;if(!date||!end){toast('Informe data e caixa final');return}try{if(supabaseStoreId)await sbRequest('/fechamentos_caixa',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,data,fundo_caixa:start,caixa_final:end})})}catch(e){console.warn(e)}const d=mvpData();d.cashClosings.push({date,start,end,income:end-start,diff:0});saveMvp(d);refreshMvp();toast('Fechamento salvo · entradas: '+money(end-start))}
 window.saveStockCount=async function(){const product=document.getElementById('stockProduct').value.trim(),qty=num('stockQty'),target=num('stockTarget'),reason=document.getElementById('stockReason').value;if(!product||!target){toast('Informe produto e estoque médio desejado');return}try{if(supabaseStoreId)await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:product,quantidade:qty,estoque_medio_desejado:target,motivo:reason})})}catch(e){console.warn(e)}const d=mvpData(),old=d.inventory.find(x=>x.product.toLowerCase()===product.toLowerCase());if(old){old.qty=qty;old.target=target;old.date=new Date().toLocaleDateString('pt-BR');old.reason=reason}else d.inventory.push({product,qty,target,date:new Date().toLocaleDateString('pt-BR'),reason});saveMvp(d);refreshMvp();toast('Contagem registrada')}
@@ -241,4 +241,45 @@ window.loadRealProfit=async function(){
 };
 const previousProfitEnter=window.enterStore;
 window.enterStore=async function(name){await previousProfitEnter(name);await loadRealProfit()};
+</script><script>
+function payableState(x){
+  if(x.status==='pago')return {label:'Pago',cls:'status'};
+  const today=new Date().toISOString().slice(0,10);
+  return x.due<today?{label:'Vencida',cls:'status critical'}:x.due===today?{label:'Vence hoje',cls:'status critical'}:{label:'A vencer',cls:'status pending'};
+}
+function renderPayablesReal(){
+  const d=mvpData(),el=document.getElementById('billRows');
+  if(!el)return;
+  const rows=d.payables.slice().sort((a,b)=>a.due.localeCompare(b.due));
+  el.innerHTML=rows.map(x=>{
+    const s=payableState(x);
+    const key=encodeURIComponent((x.id||x.supplier+'|'+x.due));
+    return '<tr><td>'+x.supplier+'</td><td>'+x.due+'</td><td>'+money(x.amount)+'</td><td>'+x.category+'</td><td>'+(x.photo||'Sem foto')+'</td><td><em class="'+s.cls+'">'+s.label+'</em>'+(x.status==='pago'?'':' <button class="pill" onclick="markPayablePaid(\''+key+'\')">Marcar paga</button>')+'</td></tr>'
+  }).join('')||'<tr><td colspan="6">Nenhuma conta cadastrada.</td></tr>';
+  const pending=rows.filter(x=>x.status!=='pago');
+  const alert=document.getElementById('billAlert');
+  if(alert)alert.textContent=pending.filter(x=>x.due<=new Date(Date.now()+7*86400000).toISOString().slice(0,10)).length+' conta(s) vencem nos próximos 7 dias.';
+}
+const oldPayableRefresh=window.refreshMvp;
+window.refreshMvp=function(){oldPayableRefresh();renderPayablesReal()};
+window.markPayablePaid=async function(encoded){
+  const key=decodeURIComponent(encoded),d=mvpData();
+  const item=d.payables.find(x=>(x.id&&x.id===key)||(!x.id&&x.supplier+'|'+x.due===key));
+  if(!item){toast('Conta não encontrada');return}
+  try{if(item.id)await sbRequest('/contas_pagar?id=eq.'+item.id,{method:'PATCH',body:JSON.stringify({status:'pago'})})}catch(e){console.warn(e)}
+  item.status='pago';saveMvp(d);refreshMvp();toast('Conta marcada como paga');
+};
+const previousPayableSave=window.savePayable;
+window.savePayable=async function(){
+  const supplier=document.getElementById('billSupplier').value.trim(),due=document.getElementById('billDue').value,amount=num('billAmount'),category=document.getElementById('billCategory').value||'Sem categoria',photo=document.getElementById('billPhoto').files[0]?.name||'';
+  if(!supplier||!due||!amount){toast('Informe fornecedor, vencimento e valor');return}
+  let id='';
+  try{
+    if(supabaseStoreId){
+      const created=await sbRequest('/contas_pagar',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,fornecedor:supplier,vencimento:due,valor:amount,categoria:category,anexo_nome:photo,status:'a_vencer'})});
+      id=created[0]?.id||'';
+    }
+  }catch(e){console.warn(e);toast('Não foi possível salvar no Supabase');return}
+  const d=mvpData();d.payables.push({id,supplier,due,amount,category,photo,status:'a_vencer'});saveMvp(d);refreshMvp();toast('Conta a pagar cadastrada');
+};
 </script></body></html>
