@@ -182,6 +182,7 @@ window.saveProductEntry=async function(){
     let product=rows[0];
     const previousCost=product?Number(product.custo_atual||0):0;
     const priceChanged=product&&previousCost!==cost;
+    if(!product&&!confirm('Produto não encontrado no catálogo. Deseja cadastrá-lo como um novo produto?'))return;
     if(product){
       await sbRequest('/produtos?id=eq.'+product.id,{method:'PATCH',body:JSON.stringify({custo_atual:cost,preco_sugerido:suggested,estoque_medio_desejado:target||product.estoque_medio_desejado,marca:brand,categoria:category,fornecedor:supplier,quantidade_minima:min,quantidade_ideal:target})});
     }else{
