@@ -282,4 +282,42 @@ window.savePayable=async function(){
   }catch(e){console.warn(e);toast('Não foi possível salvar no Supabase');return}
   const d=mvpData();d.payables.push({id,supplier,due,amount,category,photo,status:'a_vencer'});saveMvp(d);refreshMvp();toast('Conta a pagar cadastrada');
 };
+</script><script>
+window.saveStockCount=async function(){
+  const name=document.getElementById('stockProduct').value.trim();
+  const qty=Number(document.getElementById('stockQty').value)||0;
+  const target=Number(document.getElementById('stockTarget').value)||0;
+  const reason=document.getElementById('stockReason').value||'contagem';
+  const today=new Date().toISOString().slice(0,10);
+  if(!name||qty<0||target<0){toast('Informe produto, quantidade e estoque médio');return}
+  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase');return}
+  try{
+    const productRows=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&nome=eq.'+encodeURIComponent(name)+'&select=*');
+    let product=productRows[0];
+    if(!product){
+      const created=await sbRequest('/produtos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,nome:name,estoque_medio_desejado:target})});
+      product=created[0];
+    }else{
+      await sbRequest('/produtos?id=eq.'+product.id,{method:'PATCH',body:JSON.stringify({estoque_medio_desejado:target})});
+    }
+    const previous=await sbRequest('/contagens_estoque?loja_id=eq.'+supabaseStoreId+'&produto=eq.'+encodeURIComponent(name)+'&contado_em=lt.'+today+'&select=*&order=contado_em.desc&limit=1');
+    const prev=previous[0];
+    const from=prev?.contado_em||'1900-01-01';
+    const moves=await sbRequest('/movimentacoes_estoque?loja_id=eq.'+supabaseStoreId+'&produto_id=eq.'+product.id+'&ocorrido_em=gt.'+from+'&ocorrido_em=lt.'+today+'&select=tipo,quantidade');
+    const inbound=moves.filter(x=>x.tipo==='entrada'||x.tipo==='devolucao').reduce((s,x)=>s+Math.abs(Number(x.quantidade||0)),0);
+    const outbound=moves.filter(x=>['venda','perda','vencimento','uso_interno'].includes(x.tipo)).reduce((s,x)=>s+Math.abs(Number(x.quantidade||0)),0);
+    const previousQty=prev?Number(prev.quantidade||0):0;
+    const expected=previousQty+inbound-outbound;
+    const difference=expected-qty;
+    const typeMap={perda:'perda',vencimento:'vencimento',uso:'uso_interno',devolucao:'devolucao',ajuste:'ajuste',contagem:'venda'};
+    const movementType=typeMap[reason]||'ajuste';
+    if(difference!==0){
+      const movementQty=reason==='contagem'?(difference>0?-difference:difference):movementType==='devolucao'?Math.abs(difference):-Math.abs(difference);
+      await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:movementType,quantidade:movementQty,origem:'comparação de contagens',observacao:reason==='contagem'?'Diferença presumida como venda':reason})});
+    }
+    await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:name,quantidade:qty,estoque_medio_desejado:target,motivo:reason})});
+    await loadRealStock();
+    toast(difference>0&&reason==='contagem'?'Contagem salva · possível venda: '+difference:'Contagem salva · diferença registrada');
+  }catch(e){console.warn(e);toast('Não foi possível comparar a contagem no Supabase')}
+};
 </script></body></html>
