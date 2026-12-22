@@ -270,6 +270,13 @@ for update using (loja_id = public.minha_loja_id()) with check (loja_id = public
 create policy "loja exclui movimentações" on public.movimentacoes_estoque
 for delete using (loja_id = public.minha_loja_id());
 
+-- Campos comerciais e parâmetros de reposição.
+alter table public.produtos add column if not exists marca text;
+alter table public.produtos add column if not exists categoria text;
+alter table public.produtos add column if not exists fornecedor text;
+alter table public.produtos add column if not exists quantidade_minima numeric(12,3) not null default 0;
+alter table public.produtos add column if not exists quantidade_ideal numeric(12,3) not null default 0;
+
 -- Histórico de custos por produto.
 create table if not exists public.produto_custos (
   id uuid primary key default gen_random_uuid(),
