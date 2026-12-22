@@ -58,7 +58,7 @@ create table if not exists public.custos_fixos (
 alter table public.fechamentos_caixa add column if not exists sangria numeric(12,2) not null default 0;
 alter table public.fechamentos_caixa add column if not exists entradas_cartao numeric(12,2) not null default 0;
 alter table public.fechamentos_caixa drop column if exists entradas;
-alter table public.fechamentos_caixa add column entradas numeric(12,2) generated always as ((caixa_final + sangria - fundo_caixa) + entradas_cartao) stored;
+alter table public.fechamentos_caixa add column entradas numeric(12,2) generated always as ((caixa_final - fundo_caixa) + entradas_cartao) stored;
 
 -- Relaciona cada conta autenticada a uma única loja.
 create table if not exists public.usuarios_lojas (
