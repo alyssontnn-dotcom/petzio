@@ -465,9 +465,21 @@ window.editCash= function(encoded){
 window.deleteCash=async function(encoded){
   const key=decodeURIComponent(encoded),d=mvpData(),x=d.cashClosings.find(v=>(v.id&&v.id===key)||(!v.id&&v.date===key));
   if(!x||!confirm('Excluir o fechamento de '+x.date+'?'))return;
-  try{if(x.id)await sbRequest('/fechamentos_caixa?id=eq.'+x.id,{method:'DELETE'})}catch(e){toast('Não foi possível excluir no Supabase');return}
-  d.cashClosings=d.cashClosings.filter(v=>x.id?v.id!==x.id:v.date!==x.date);
-  saveMvp(d);resetCashEdit();refreshMvp();toast('Fechamento excluído');
+  try{
+    if(supabaseStoreId){
+      let id=x.id;
+      if(!id){
+        const rows=await sbRequest('/fechamentos_caixa?loja_id=eq.'+supabaseStoreId+'&data=eq.'+x.date+'&select=id');
+        id=rows[0]?.id;
+      }
+      if(!id){toast('Fechamento não encontrado no Supabase');return}
+      await sbRequest('/fechamentos_caixa?id=eq.'+id,{method:'DELETE'});
+      d.cashClosings=d.cashClosings.filter(v=>v.id!==id&&v.date!==x.date);
+    }else{
+      d.cashClosings=d.cashClosings.filter(v=>v.id?v.id!==x.id:v.date!==x.date);
+    }
+    saveMvp(d);resetCashEdit();refreshMvp();toast('Fechamento excluído');
+  }catch(e){console.warn(e);toast('Não foi possível excluir: '+(e.message||'verifique a conexão'))}
 };
 const previousCashSave=window.saveCashForm;
 window.saveCashForm=async function(){
