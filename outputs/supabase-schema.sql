@@ -270,4 +270,29 @@ for update using (loja_id = public.minha_loja_id()) with check (loja_id = public
 create policy "loja exclui movimentações" on public.movimentacoes_estoque
 for delete using (loja_id = public.minha_loja_id());
 
+-- Anexos privados de notas e boletos.
+insert into storage.buckets (id, name, public)
+values ('petzio-anexos', 'petzio-anexos', false)
+on conflict (id) do update set public = false;
+
+drop policy if exists "loja lê anexos petzio" on storage.objects;
+drop policy if exists "loja grava anexos petzio" on storage.objects;
+drop policy if exists "loja exclui anexos petzio" on storage.objects;
+
+create policy "loja lê anexos petzio" on storage.objects
+for select using (
+  bucket_id = 'petzio-anexos'
+  and (storage.foldername(name))[1] = public.minha_loja_id()::text
+);
+create policy "loja grava anexos petzio" on storage.objects
+for insert with check (
+  bucket_id = 'petzio-anexos'
+  and (storage.foldername(name))[1] = public.minha_loja_id()::text
+);
+create policy "loja exclui anexos petzio" on storage.objects
+for delete using (
+  bucket_id = 'petzio-anexos'
+  and (storage.foldername(name))[1] = public.minha_loja_id()::text
+);
+
 -- Não há lojas ou lançamentos fictícios: cada loja nasce no cadastro real.
