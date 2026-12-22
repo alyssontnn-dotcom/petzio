@@ -47,8 +47,10 @@ async function resolveSupabaseStore(slug){
     const userId=payload?.sub;
     if(userId){
       const links=await sbRequest('/usuarios_lojas?user_id=eq.'+userId+'&select=loja_id');
-      return links[0]?.loja_id||null;
+      if(links[0]?.loja_id)return links[0].loja_id;
     }
+    const ownLink=await sbRequest('/usuarios_lojas?select=loja_id');
+    return ownLink[0]?.loja_id||null;
   }catch(e){console.warn('Não foi possível identificar a loja autenticada',e)}
   return null;
 }
