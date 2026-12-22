@@ -270,6 +270,25 @@ for update using (loja_id = public.minha_loja_id()) with check (loja_id = public
 create policy "loja exclui movimentações" on public.movimentacoes_estoque
 for delete using (loja_id = public.minha_loja_id());
 
+-- Histórico de custos por produto.
+create table if not exists public.produto_custos (
+  id uuid primary key default gen_random_uuid(),
+  loja_id uuid not null references public.lojas(id) on delete cascade,
+  produto_id uuid not null references public.produtos(id) on delete cascade,
+  custo_unitario numeric(12,2) not null,
+  anexo_caminho text,
+  registrado_em date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+alter table public.produto_custos enable row level security;
+drop policy if exists "loja lê histórico de custos" on public.produto_custos;
+drop policy if exists "loja grava histórico de custos" on public.produto_custos;
+create policy "loja lê histórico de custos" on public.produto_custos
+for select using (loja_id = public.minha_loja_id());
+create policy "loja grava histórico de custos" on public.produto_custos
+for insert with check (loja_id = public.minha_loja_id());
+
 -- Anexos privados de notas e boletos.
 insert into storage.buckets (id, name, public)
 values ('petzio-anexos', 'petzio-anexos', false)
