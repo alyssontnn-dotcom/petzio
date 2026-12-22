@@ -76,4 +76,89 @@ const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if
 if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script><script>
 (function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=authToken;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
+</script><script>
+async function loadRealStock(){
+  if(!supabaseStoreId)return;
+  try{
+    const q='?loja_id=eq.'+supabaseStoreId;
+    const products=await sbRequest('/produtos'+q+'&select=*&order=nome.asc');
+    const moves=await sbRequest('/movimentacoes_estoque'+q+'&select=produto_id,tipo,quantidade');
+    const qty={};
+    moves.forEach(m=>{
+      const n=Number(m.quantidade||0);
+      qty[m.produto_id]=(qty[m.produto_id]||0)+n;
+    });
+    const d=mvpData();
+    d.inventory=products.map(p=>({
+      product:p.nome,
+      qty:qty[p.id]||0,
+      target:p.estoque_medio_desejado||0,
+      date:new Date().toLocaleDateString('pt-BR'),
+      reason:'estoque real'
+    }));
+    saveMvp(d);
+    refreshMvp();
+  }catch(e){console.warn('Estoque real indisponível',e)}
+}
+const previousRealEnter=window.enterStore;
+window.enterStore=async function(name){
+  await previousRealEnter(name);
+  await loadRealStock();
+};
+window.saveStockCount=async function(){
+  const product=document.getElementById('stockProduct').value.trim();
+  const qty=num('stockQty');
+  const target=num('stockTarget');
+  const reason=document.getElementById('stockReason').value||'contagem semanal';
+  if(!product||target<0||qty<0){toast('Informe produto, quantidade e estoque médio');return}
+  if(!supabaseStoreId){toast('A loja ainda não foi vinculada ao Supabase');return}
+  try{
+    const q='?loja_id=eq.'+supabaseStoreId+'&nome=eq.'+encodeURIComponent(product);
+    let products=await sbRequest('/produtos'+q+'&select=*');
+    let p=products[0];
+    if(!p){
+      const created=await sbRequest('/produtos',{
+        method:'POST',
+        body:JSON.stringify({loja_id:supabaseStoreId,nome:product,estoque_medio_desejado:target})
+      });
+      p=created[0];
+    }else{
+      await sbRequest('/produtos?id=eq.'+p.id,{
+        method:'PATCH',
+        body:JSON.stringify({estoque_medio_desejado:target})
+      });
+    }
+    const moves=await sbRequest('/movimentacoes_estoque?loja_id=eq.'+supabaseStoreId+'&produto_id=eq.'+p.id+'&select=quantidade');
+    const current=moves.reduce((s,x)=>s+Number(x.quantidade||0),0);
+    const difference=qty-current;
+    if(difference!==0){
+      await sbRequest('/movimentacoes_estoque',{
+        method:'POST',
+        body:JSON.stringify({
+          loja_id:supabaseStoreId,
+          produto_id:p.id,
+          tipo:'ajuste',
+          quantidade:difference,
+          origem:'contagem semanal',
+          observacao:reason
+        })
+      });
+    }
+    await sbRequest('/contagens_estoque',{
+      method:'POST',
+      body:JSON.stringify({
+        loja_id:supabaseStoreId,
+        produto:product,
+        quantidade:qty,
+        estoque_medio_desejado:target,
+        motivo:reason
+      })
+    });
+    await loadRealStock();
+    toast('Contagem salva no estoque real');
+  }catch(e){
+    console.warn(e);
+    toast('Não foi possível salvar o estoque no Supabase');
+  }
+};
 </script></body></html>
