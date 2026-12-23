@@ -947,7 +947,7 @@ window.saveStockCount=async function(){
 };
 </script><script>
 function unifiedDueDateForFixed(item){
-  const day=Math.min(31,Math.max(1,Number(item.due)||1)),now=new Date(),date=new Date(now.getFullYear(),now.getMonth(),day);
+  const now=new Date(),requestedDay=Math.min(31,Math.max(1,Number(item.due)||1)),lastDay=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),day=Math.min(requestedDay,lastDay),date=new Date(now.getFullYear(),now.getMonth(),day);
   date.setHours(0,0,0,0);
   const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   if(date<today)date.setMonth(date.getMonth()+1);
