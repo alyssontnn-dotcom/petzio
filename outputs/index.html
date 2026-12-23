@@ -412,16 +412,15 @@ window.savePayable=async function(){
 window.saveFixedCost=async function(){
   const name=document.getElementById('costName').value.trim(),amount=num('costAmount'),due=Number(document.getElementById('costDue').value)||null;
   if(!name||!amount){toast('Informe descrição e valor mensal');return}
-  let id='';
   try{
-    if(supabaseStoreId){
-      const created=await sbRequest('/custos_fixos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,descricao:name,valor_mensal:amount,dia_vencimento:due,ativo:true})});
-      id=created[0]?.id||'';
-    }
-  }catch(e){console.warn(e);toast('Não foi possível salvar o custo fixo');return}
-  const d=mvpData();d.fixedCosts.push({id,name,amount,due:due||'—'});saveMvp(d);refreshMvp();
-  document.getElementById('costName').value='';document.getElementById('costAmount').value='';document.getElementById('costDue').value='';
-  toast('Custo fixo cadastrado');
+    await ensureSupabaseStore();
+    if(!supabaseStoreId)throw new Error(window.supabaseStoreError||'loja não vinculada ao Supabase');
+    const created=await sbRequest('/custos_fixos',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,descricao:name,valor_mensal:amount,dia_vencimento:due,ativo:true})});
+    const id=created[0]?.id||'';
+    const d=mvpData();d.fixedCosts.push({id,name,amount,due:due||'—'});saveMvp(d);refreshMvp();
+    document.getElementById('costName').value='';document.getElementById('costAmount').value='';document.getElementById('costDue').value='';
+    toast('Custo fixo cadastrado');
+  }catch(e){console.warn(e);toast('Custos fixos: '+(e.message||'não foi possível salvar'))}
 };
 </script><script>
 window.saveStockCount=async function(){
