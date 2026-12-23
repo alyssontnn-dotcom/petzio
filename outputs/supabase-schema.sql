@@ -294,6 +294,14 @@ alter table public.produtos add column if not exists fornecedor text;
 alter table public.produtos add column if not exists quantidade_minima numeric(12,3) not null default 0;
 alter table public.produtos add column if not exists quantidade_ideal numeric(12,3) not null default 0;
 alter table public.produtos add column if not exists margem_desejada numeric(6,2) not null default 40;
+-- Variações de venda: granel/kg, saca e unidade.
+alter table public.produtos add column if not exists forma_venda text not null default 'unidade';
+alter table public.produtos add column if not exists peso_por_unidade numeric(12,3) not null default 1;
+alter table public.produtos add column if not exists custo_por_kg numeric(12,2) not null default 0;
+update public.produtos set custo_por_kg = custo_atual where custo_por_kg = 0;
+drop index if exists public.produtos_loja_nome_idx;
+create unique index if not exists produtos_loja_nome_forma_idx
+on public.produtos (loja_id, lower(nome), lower(forma_venda));
 
 -- Histórico de custos por produto.
 create table if not exists public.produto_custos (
