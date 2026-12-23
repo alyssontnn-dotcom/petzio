@@ -38,9 +38,23 @@ const SUPABASE_REST='https://eihbmbjcedkzjmhwrlxq.supabase.co/rest/v1';
 let SUPABASE_KEY='sb_publishable_ZHC55mVMf2tBoRzCDY6zRg_vkmf_8QS';
 const SUPABASE_PUBLIC_KEY=SUPABASE_KEY;
 let supabaseStoreId=null;
+function persistAuthSession(data,user){
+  if(data?.access_token)authToken=data.access_token;
+  if(data?.refresh_token)authRefreshToken=data.refresh_token;
+  const currentUser=user||data?.user;
+  localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:authToken,refresh_token:authRefreshToken,user:currentUser}));
+}
+async function refreshSupabaseSession(){
+  if(!authRefreshToken)throw new Error('Não há refresh token disponível');
+  const r=await fetch(SUPABASE_AUTH+'/token?grant_type=refresh_token',{method:'POST',headers:{apikey:SUPABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:authRefreshToken})});
+  const data=await r.json();
+  if(!r.ok||!data.access_token)throw new Error(data.error_description||data.msg||'Não foi possível renovar a sessão');
+  persistAuthSession(data,data.user);
+  return data;
+}
 function handleExpiredSupabaseSession(){
   const hadSession=!!authToken;
-  authToken='';
+  authToken='';authRefreshToken='';
   supabaseStoreId=null;
   localStorage.removeItem('petzio-auth-session');
   localStorage.removeItem('petzio-active-store');
@@ -51,11 +65,17 @@ function handleExpiredSupabaseSession(){
     if(typeof toast==='function')toast('Sua sessão expirou. Entre novamente.');
   }
 }
-async function sbRequest(path,options={}){
+async function sbRequest(path,options={},retried=false){
   const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});
   if(!r.ok){
     const message=await r.text();
     if(r.status===401||/jwt expired|invalid jwt|token is expired/i.test(message)){
+      if(authToken&&authRefreshToken&&!retried){
+        try{
+          await refreshSupabaseSession();
+          return sbRequest(path,options,true);
+        }catch(refreshError){console.warn('Não foi possível renovar a sessão',refreshError)}
+      }
       handleExpiredSupabaseSession();
       throw new Error('Sessão expirada. Entre novamente.');
     }
@@ -138,11 +158,11 @@ document.getElementById('cashWithdrawalForm')?.addEventListener('input',()=>{con
 </script><script>
 const SUPABASE_AUTH='https://eihbmbjcedkzjmhwrlxq.supabase.co/auth/v1';
 const SUPABASE_STORAGE='https://eihbmbjcedkzjmhwrlxq.supabase.co/storage/v1';
-let authMode='login',authToken='';
+let authMode='login',authToken='',authRefreshToken='';
 function setAuthMode(mode){authMode=mode;document.getElementById('tabLogin').classList.toggle('active',mode==='login');document.getElementById('tabSignup').classList.toggle('active',mode==='signup');document.getElementById('signupStoreWrap').style.display=mode==='signup'?'block':'none';document.getElementById('authSubmit').textContent=mode==='signup'?'Criar conta':'Entrar na loja'}
 document.getElementById('tabLogin').onclick=()=>setAuthMode('login');document.getElementById('tabSignup').onclick=()=>setAuthMode('signup');
 async function authRequest(path,body){const r=await fetch(SUPABASE_AUTH+path,{method:'POST',headers:{apikey:SUPABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw new Error(data.msg||data.error_description||'Não foi possível concluir o acesso');return data}
-document.getElementById('authForm').addEventListener('submit',async function(e){e.preventDefault();const email=document.getElementById('loginEmail').value.trim().toLowerCase(),password=document.getElementById('loginPassword').value;try{if(authMode==='signup'){const storeLabel=document.getElementById('signupStoreName').value.trim();if(!storeLabel){toast('Informe o nome da loja');return}const baseSlug=storeLabel.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');const slug=baseSlug+'-'+crypto.randomUUID().slice(0,8);storeNames[slug]=storeLabel;localStorage.removeItem(storeKey(slug));const data=await authRequest('/signup',{email,password,data:{loja_nome:storeLabel,loja_slug:slug}});if(!data.access_token){toast('Conta criada. Confirme seu e-mail para entrar.');return}authToken=data.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));window.__newStore=true;await enterStore(slug)}else{const data=await authRequest('/token?grant_type=password',{email,password});authToken=data.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;localStorage.setItem('petzio-auth-session',JSON.stringify({access_token:data.access_token,user:data.user}));const slug=data.user?.user_metadata?.loja_slug,storeLabel=data.user?.user_metadata?.loja_nome;if(!slug){toast('Sua conta ainda não está configurada.');return}if(storeLabel)storeNames[slug]=storeLabel;await enterStore(slug)}}catch(err){toast(err.message)}})
+document.getElementById('authForm').addEventListener('submit',async function(e){e.preventDefault();const email=document.getElementById('loginEmail').value.trim().toLowerCase(),password=document.getElementById('loginPassword').value;try{if(authMode==='signup'){const storeLabel=document.getElementById('signupStoreName').value.trim();if(!storeLabel){toast('Informe o nome da loja');return}const baseSlug=storeLabel.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');const slug=baseSlug+'-'+crypto.randomUUID().slice(0,8);storeNames[slug]=storeLabel;localStorage.removeItem(storeKey(slug));const data=await authRequest('/signup',{email,password,data:{loja_nome:storeLabel,loja_slug:slug}});if(!data.access_token){toast('Conta criada. Confirme seu e-mail para entrar.');return}authToken=data.access_token;authRefreshToken=data.refresh_token||'';SUPABASE_KEY=SUPABASE_PUBLIC_KEY;persistAuthSession(data,data.user);window.__newStore=true;await enterStore(slug)}else{const data=await authRequest('/token?grant_type=password',{email,password});authToken=data.access_token;authRefreshToken=data.refresh_token||'';SUPABASE_KEY=SUPABASE_PUBLIC_KEY;persistAuthSession(data,data.user);const slug=data.user?.user_metadata?.loja_slug,storeLabel=data.user?.user_metadata?.loja_nome;if(!slug){toast('Sua conta ainda não está configurada.');return}if(storeLabel)storeNames[slug]=storeLabel;await enterStore(slug)}}catch(err){toast(err.message)}})
 </script><script>
 function resetFreshStoreUI(){document.querySelectorAll('.view .stat h2').forEach(el=>el.textContent='0');document.querySelectorAll('.view .stat .up,.view .stat .down').forEach(el=>el.textContent='Sem dados ainda');document.querySelectorAll('.view .activity').forEach(el=>el.innerHTML='<div><i class="ic">•</i><div>Nenhuma atividade registrada<span>Comece pelo fechamento do dia.</span></div></div>');['#dashboard .table tbody','#billing .table tbody','#stock .table tbody','#purchases .table tbody','#payables-old .table tbody'].forEach(sel=>document.querySelectorAll(sel).forEach(el=>el.innerHTML='<tr><td colspan="8" style="color:var(--muted)">Nenhum dado registrado ainda.</td></tr>'))}
 const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if(window.__newStore){localStorage.removeItem(storeKey(name));}await enterWithEmpty(name);if(window.__newStore){resetFreshStoreUI();window.__newStore=false;}}
@@ -152,7 +172,7 @@ const enterWithEmpty=window.enterStore;window.enterStore=async function(name){if
 (function(){if(!localStorage.getItem('petzio-reset-all-v2')){Object.keys(localStorage).filter(k=>k.indexOf('petzio-data-')===0||k==='petzio-active-store').forEach(k=>localStorage.removeItem(k));localStorage.setItem('petzio-reset-all-v2','1')}})();
 if(typeof resetFreshStoreUI==='function')resetFreshStoreUI();
 </script><script>
-(function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;SUPABASE_KEY=SUPABASE_PUBLIC_KEY;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
+(function(){const raw=localStorage.getItem('petzio-auth-session');if(!raw)return;try{const session=JSON.parse(raw);const user=session.user,slug=user?.user_metadata?.loja_slug;if(!slug)return;authToken=session.access_token;authRefreshToken=session.refresh_token||'';SUPABASE_KEY=SUPABASE_PUBLIC_KEY;if(user.user_metadata.loja_nome)storeNames[slug]=user.user_metadata.loja_nome;enterStore(slug)}catch(e){localStorage.removeItem('petzio-auth-session')}})();
 </script><script>
 async function loadRealStock(){
   if(!supabaseStoreId)return;
@@ -753,6 +773,7 @@ document.getElementById('cashDate')?.addEventListener('change',applyCashFundForD
 window.logoutPetzio=function(){
   const token=authToken;
   authToken='';
+  authRefreshToken='';
   SUPABASE_KEY=SUPABASE_PUBLIC_KEY;
   supabaseStoreId=null;
   activeStore='';
