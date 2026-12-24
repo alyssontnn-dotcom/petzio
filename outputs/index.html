@@ -1100,7 +1100,7 @@ window.renderUnifiedPayables=function(){
   const el=document.getElementById('billRows');if(!el)return;
   const d=mvpData(),today=new Date(),variable=(d.payables||[]).map(x=>{const due=new Date((x.due||'9999-12-31')+'T00:00:00');return {kind:'variável',name:x.supplier||'Conta sem descrição',due,amount:ptNumber(x.amount||0),category:x.category||'Sem categoria',photo:x.photo||'Sem foto',paid:x.status==='pago',key:x.id||((x.supplier||'')+'|'+x.due),item:x}}),fixed=(d.fixedCosts||[]).map(x=>{const due=unifiedDueDateForFixed(x),key=x.id||x.name,month=new Date().toISOString().slice(0,7);return {kind:'fixa',name:x.name||'Custo fixo',due,amount:ptNumber(x.amount||0),category:'Custo fixo',photo:'—',paid:x.paidMonth===month,key,month,item:x}}),rows=variable.concat(fixed).map(x=>Object.assign(x,unifiedDueInfo(x.due)));
   rows.sort((a,b)=>(a.paid?1:0)-(b.paid?1:0)||a.days-b.days||a.name.localeCompare(b.name));
-  const visible=rows.filter(x=>!payableRange||x.days<=payableRange);
+  const visible=rows.filter(x=>!payableRange||(x.days>=0&&x.days<=payableRange));
   el.innerHTML=visible.map(x=>{
     const action=x.kind==='fixa'?(x.paid?'<em style="color:var(--g)">Pago</em>':'<button class="pill" onclick="markFixedCostPaid(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Registrar pagamento</button>')+' <button class="pill" onclick="editFixedCost(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Editar</button> <button class="pill" onclick="deleteFixedCost(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Excluir</button>':(x.paid?'<em style="color:var(--g)">Pago</em>':'<button class="pill" onclick="markPayablePaid(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Marcar paga</button>')+' <button class="pill" onclick="editPayable(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Editar</button> <button class="pill" onclick="deletePayable(encodeURIComponent(\''+encodeURIComponent(x.key)+'\'))">Excluir</button>';
     const status=x.paid?'<em class="status">Pago</em>':'<em class="status" style="'+x.style+'">'+x.label+'</em>';
@@ -1108,7 +1108,7 @@ window.renderUnifiedPayables=function(){
   }).join('')||'<tr><td colspan="8" style="color:var(--muted)">Nenhuma conta encontrada neste período.</td></tr>';
   const pending=rows.filter(x=>!x.paid);
   const alert=document.getElementById('billAlert');
-  if(alert)alert.textContent=pending.filter(x=>x.days<=7).length+' conta(s) vencem ou vencem nos próximos 7 dias.';
+  if(alert)alert.textContent=pending.filter(x=>x.days>=0&&x.days<=7).length+' conta(s) vencem nos próximos 7 dias.';
 };
 window.markFixedCostPaid=async function(encoded){const key=decodeURIComponent(encoded),d=mvpData(),item=(d.fixedCosts||[]).find(x=>(x.id&&x.id===key)||(!x.id&&x.name===key));if(!item){toast('Custo fixo não encontrado');return}item.paidMonth=new Date().toISOString().slice(0,7);item.paidAmount=ptNumber(item.amount||0);saveMvp(d);renderUnifiedPayables();if(typeof renderExpectedCashBalance==='function')renderExpectedCashBalance();toast('Custo fixo marcado como pago no mês atual')};
 const previousUnifiedRefresh=window.refreshMvp;
