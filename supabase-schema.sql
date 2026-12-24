@@ -133,3 +133,14 @@ insert into public.lojas (nome,slug) values
 ('Petz & Cia','petz-cia'),
 ('Mundo Animal','mundo-animal')
 on conflict (slug) do nothing;
+
+-- Parâmetros de estoque são específicos de cada loja.
+-- A tabela produtos já possui loja_id; esta migração adiciona apenas o limite máximo.
+do $migration$
+begin
+  if to_regclass('public.produtos') is not null then
+    alter table public.produtos
+      add column if not exists quantidade_maxima numeric(12,3) not null default 0;
+  end if;
+end
+$migration$;
