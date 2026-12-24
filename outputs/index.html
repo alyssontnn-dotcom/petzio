@@ -993,13 +993,26 @@ setTimeout(function(){if(typeof activeStore!=='undefined'&&activeStore)renderUni
 </script><script>
 async function syncSharedCatalog(){
   if(!supabaseStoreId)return;
-  const shared=await sbRequest('/catalogo_produtos?ativo=eq.true&select=*&order=nome.asc,forma_venda.asc');
-  const local=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
   const fields=['nome','marca','categoria','fornecedor','custo_atual','custo_por_kg','preco_sugerido','margem_desejada','forma_venda','peso_por_unidade','ativo'];
+  let shared=await sbRequest('/catalogo_produtos?ativo=eq.true&select=*&order=nome.asc,forma_venda.asc');
+  let local=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
+  // Produtos antigos ou recém-cadastrados são promovidos ao catálogo comum.
+  for(const row of local){
+    let cat=shared.find(p=>p.id===row.catalogo_id)||(shared.find(p=>(p.nome||'').toLowerCase()===(row.nome||'').toLowerCase()&&(p.forma_venda||'unidade')===(row.forma_venda||'unidade')));
+    if(!cat){
+      const payload={};fields.forEach(field=>{payload[field]=row[field]});
+      const created=await sbRequest('/catalogo_produtos',{method:'POST',body:JSON.stringify(payload)});
+      cat=created[0];
+      if(cat)shared.push(cat);
+    }
+    if(cat&&row.catalogo_id!==cat.id){
+      await sbRequest('/produtos?id=eq.'+row.id,{method:'PATCH',body:JSON.stringify({catalogo_id:cat.id})});
+      row.catalogo_id=cat.id;
+    }
+  }
   for(const cat of shared){
-    let row=local.find(p=>p.catalogo_id===cat.id)||(local.find(p=>(p.nome||'').toLowerCase()===cat.nome.toLowerCase()&&(p.forma_venda||'unidade')===(cat.forma_venda||'unidade')));
-    const payload={loja_id:supabaseStoreId,catalogo_id:cat.id};
-    fields.forEach(field=>{payload[field]=cat[field]});
+    const row=local.find(p=>p.catalogo_id===cat.id)||(local.find(p=>(p.nome||'').toLowerCase()===(cat.nome||'').toLowerCase()&&(p.forma_venda||'unidade')===(cat.forma_venda||'unidade')));
+    const payload={loja_id:supabaseStoreId,catalogo_id:cat.id};fields.forEach(field=>{payload[field]=cat[field]});
     if(!row){
       await sbRequest('/produtos',{method:'POST',body:JSON.stringify(payload)});
     }else if(row.catalogo_id!==cat.id||fields.some(field=>String(row[field]??'')!==String(cat[field]??''))){
@@ -1007,14 +1020,4 @@ async function syncSharedCatalog(){
     }
   }
 }
-const previousSharedStockLoader=window.loadRealStock;
-window.loadRealStock=async function(){
-  try{await syncSharedCatalog()}catch(e){console.warn('Catálogo compartilhado indisponível',e)}
-  await previousSharedStockLoader();
-};
-const previousSharedCatalogRenderer=window.renderCatalogProducts;
-window.renderCatalogProducts=async function(){
-  try{await syncSharedCatalog()}catch(e){console.warn('Catálogo compartilhado indisponível',e)}
-  await previousSharedCatalogRenderer();
-};
 </script></body></html>
