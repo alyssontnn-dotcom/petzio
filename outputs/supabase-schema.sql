@@ -395,3 +395,112 @@ revoke all on function public.garantir_minha_loja() from public;
 grant execute on function public.garantir_minha_loja() to authenticated;
 
 
+
+-- Catálogo compartilhado entre as lojas; estoque e movimentações continuam separados.
+create table if not exists public.catalogo_produtos (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null,
+  marca text,
+  categoria text,
+  fornecedor text,
+  custo_atual numeric(12,2) not null default 0,
+  custo_por_kg numeric(12,2) not null default 0,
+  preco_sugerido numeric(12,2) not null default 0,
+  margem_desejada numeric(6,2) not null default 40,
+  forma_venda text not null default 'unidade',
+  peso_por_unidade numeric(12,3) not null default 1,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.produtos add column if not exists catalogo_id uuid references public.catalogo_produtos(id) on delete set null;
+
+create unique index if not exists catalogo_produtos_nome_forma_idx
+on public.catalogo_produtos (lower(nome), lower(forma_venda));
+
+alter table public.catalogo_produtos enable row level security;
+drop policy if exists "catálogo compartilhado lê" on public.catalogo_produtos;
+drop policy if exists "catálogo compartilhado grava" on public.catalogo_produtos;
+drop policy if exists "catálogo compartilhado altera" on public.catalogo_produtos;
+drop policy if exists "catálogo compartilhado exclui" on public.catalogo_produtos;
+create policy "catálogo compartilhado lê" on public.catalogo_produtos
+for select using (auth.uid() is not null);
+create policy "catálogo compartilhado grava" on public.catalogo_produtos
+for insert with check (auth.uid() is not null);
+create policy "catálogo compartilhado altera" on public.catalogo_produtos
+for update using (auth.uid() is not null) with check (auth.uid() is not null);
+create policy "catálogo compartilhado exclui" on public.catalogo_produtos
+for delete using (auth.uid() is not null);
+
+grant select, insert, update, delete on public.catalogo_produtos to authenticated;
+
+-- Migra produtos já existentes para o catálogo compartilhado.
+insert into public.catalogo_produtos (nome, marca, categoria, fornecedor, custo_atual, custo_por_kg, preco_sugerido, margem_desejada, forma_venda, peso_por_unidade, ativo)
+select distinct on (lower(nome), lower(coalesce(forma_venda, 'unidade')))
+  nome, marca, categoria, fornecedor, custo_atual, custo_por_kg, preco_sugerido, margem_desejada, coalesce(forma_venda, 'unidade'), coalesce(peso_por_unidade, 1), ativo
+from public.produtos
+where nome is not null
+order by lower(nome), lower(coalesce(forma_venda, 'unidade')), created_at;
+
+update public.produtos p
+set catalogo_id=c.id
+from public.catalogo_produtos c
+where p.catalogo_id is null
+  and lower(p.nome)=lower(c.nome)
+  and lower(coalesce(p.forma_venda, 'unidade'))=lower(c.forma_venda);
+
+create or replace function public.vincular_produto_catalogo()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $func$
+declare cat_id uuid;
+begin
+  if new.catalogo_id is null then
+    select id into cat_id from public.catalogo_produtos
+    where lower(nome)=lower(new.nome)
+      and lower(forma_venda)=lower(coalesce(new.forma_venda, 'unidade'))
+    limit 1;
+    if cat_id is null then
+      insert into public.catalogo_produtos (nome, marca, categoria, fornecedor, custo_atual, custo_por_kg, preco_sugerido, margem_desejada, forma_venda, peso_por_unidade, ativo)
+      values (new.nome, new.marca, new.categoria, new.fornecedor, new.custo_atual, new.custo_por_kg, new.preco_sugerido, new.margem_desejada, coalesce(new.forma_venda, 'unidade'), coalesce(new.peso_por_unidade, 1), coalesce(new.ativo, true))
+      returning id into cat_id;
+    end if;
+    new.catalogo_id := cat_id;
+  end if;
+  return new;
+end;
+$func$;
+
+drop trigger if exists produtos_vincular_catalogo on public.produtos;
+create trigger produtos_vincular_catalogo
+before insert on public.produtos
+for each row execute function public.vincular_produto_catalogo();
+
+create or replace function public.atualizar_catalogo_produto()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $func$
+begin
+  if new.catalogo_id is not null and (
+    new.nome is distinct from old.nome or new.marca is distinct from old.marca or new.categoria is distinct from old.categoria or
+    new.fornecedor is distinct from old.fornecedor or new.custo_atual is distinct from old.custo_atual or new.custo_por_kg is distinct from old.custo_por_kg or
+    new.preco_sugerido is distinct from old.preco_sugerido or new.margem_desejada is distinct from old.margem_desejada or
+    new.forma_venda is distinct from old.forma_venda or new.peso_por_unidade is distinct from old.peso_por_unidade
+  ) then
+    update public.catalogo_produtos set nome=new.nome, marca=new.marca, categoria=new.categoria, fornecedor=new.fornecedor,
+      custo_atual=new.custo_atual, custo_por_kg=new.custo_por_kg, preco_sugerido=new.preco_sugerido,
+      margem_desejada=new.margem_desejada, forma_venda=new.forma_venda, peso_por_unidade=new.peso_por_unidade, ativo=new.ativo
+    where id=new.catalogo_id;
+  end if;
+  return new;
+end;
+$func$;
+
+drop trigger if exists produtos_atualizar_catalogo on public.produtos;
+create trigger produtos_atualizar_catalogo
+after update of nome, marca, categoria, fornecedor, custo_atual, custo_por_kg, preco_sugerido, margem_desejada, forma_venda, peso_por_unidade, ativo on public.produtos
+for each row execute function public.atualizar_catalogo_produto();
