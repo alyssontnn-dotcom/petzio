@@ -1325,13 +1325,23 @@ function printShoppingList(){
 }
 setTimeout(updateGlobalPrimaryAction,0);
 </script><script>
+async function refreshSharedCatalogAndStock(){
+  try{
+    if(typeof syncSharedCatalog==='function')await syncSharedCatalog();
+  }catch(e){console.warn('Catálogo compartilhado indisponível',e);window.sharedCatalogSyncError=e}
+  try{
+    if(typeof loadRealStock==='function')await loadRealStock();
+    if(typeof renderCatalogProducts==='function')renderCatalogProducts();
+  }catch(e){console.warn('Estoque da loja indisponível',e)}
+}
 const previousCatalogSyncEnter=window.enterStore;
 window.enterStore=async function(name){
   await previousCatalogSyncEnter(name);
-  try{
-    if(typeof syncSharedCatalog==='function')await syncSharedCatalog();
-    if(typeof loadRealStock==='function')await loadRealStock();
-    if(typeof renderCatalogProducts==='function')renderCatalogProducts();
-  }catch(e){console.warn('Catálogo compartilhado indisponível',e)}
+  await refreshSharedCatalogAndStock();
+};
+const previousCatalogSyncNavigation=window.mvpGo;
+window.mvpGo=function(id){
+  previousCatalogSyncNavigation(id);
+  if(['stock','catalog','purchases','stock-count'].includes(id))setTimeout(refreshSharedCatalogAndStock,0);
 };
 </script></body></html>
