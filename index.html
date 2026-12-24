@@ -345,10 +345,11 @@ async function loadRealStock(){
     const q='?loja_id=eq.'+supabaseStoreId;
     const products=await sbRequest('/produtos'+q+'&select=*&order=nome.asc');
     const moves=await sbRequest('/movimentacoes_estoque'+q+'&select=produto_id,tipo,quantidade');
-    const qty={};
+    const qty={},hasMovement={};
     moves.forEach(m=>{
       const n=ptNumber(m.quantidade||0);
       qty[m.produto_id]=(qty[m.produto_id]||0)+n;
+      hasMovement[m.produto_id]=true;
     });
     const d=mvpData();
     d.inventory=products.map(p=>({
@@ -356,7 +357,8 @@ async function loadRealStock(){
       brand:p.marca||'',category:p.categoria||'',supplier:p.fornecedor||'',cost:ptNumber(p.custo_atual||0),costKg:ptNumber(p.custo_por_kg||p.custo_atual||0),sale:ptNumber(p.preco_sugerido||0),saleMode:p.forma_venda||'unidade',unitWeight:ptNumber(p.peso_por_unidade||1),min:ptNumber(p.quantidade_minima||0),ideal:ptNumber(p.quantidade_ideal||p.estoque_medio_desejado||0),max:ptNumber(p.quantidade_maxima||0),
       qty:(qty[p.id]||0)/Math.max(0.001,ptNumber(p.peso_por_unidade||1)),
       target:ptNumber(p.quantidade_ideal||p.estoque_medio_desejado||0),
-      date:new Date().toLocaleDateString('pt-BR'),
+      hasMovement:!!hasMovement[p.id],
+      date:hasMovement[p.id]?new Date().toLocaleDateString('pt-BR'):'',
       reason:'estoque real'
     }));
     saveMvp(d);
@@ -815,7 +817,7 @@ function stockStatus(x){const qty=ptNumber(x.qty||0),min=ptNumber(x.min||0),idea
 function setStockFilter(filter){stockFilter=filter;document.querySelectorAll('[data-stock-filter]').forEach(x=>x.classList.toggle('active',x.dataset.stockFilter===filter));renderStockMainTableV2()}
 function renderStockMainTableV2(){
   const rows=mvpData().inventory||[],search=(document.getElementById('stockSearch')?.value||'').toLowerCase();
-  const filtered=rows.filter(x=>{const st=stockStatus(x),text=[x.product,x.brand,x.category,x.supplier].join(' ').toLowerCase();return (stockFilter==='todos'||st===stockFilter||(stockFilter==='sem'&&!x.date))&&text.includes(search)});
+  const filtered=rows.filter(x=>{const st=stockStatus(x),text=[x.product,x.brand,x.category,x.supplier].join(' ').toLowerCase();return (stockFilter==='todos'||(stockFilter==='sem'&&!x.hasMovement)||st===stockFilter)&&text.includes(search)});
   const el=document.getElementById('stockMainRows');
   if(el)el.innerHTML=filtered.map(x=>{
     const cost=ptNumber(x.cost||0),sale=ptNumber(x.sale||0),profit=sale-cost,margin=sale?profit/sale*100:0,ideal=ptNumber(x.ideal||x.target||0),min=ptNumber(x.min||0),qty=ptNumber(x.qty||0),buy=Math.max(0,ideal-qty),value=buy*cost,st=stockStatus(x),label=st==='repor'?'Repor':st==='excesso'?'Excesso':'Na média';
