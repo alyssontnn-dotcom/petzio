@@ -1253,4 +1253,18 @@ window.savePayable=async function(){
     saveMvp(d);variablePayableEditId='';setPayableFormButton('Cadastrar conta');document.getElementById('billSupplier').value='';document.getElementById('billDue').value='';document.getElementById('billAmount').value='';document.getElementById('billCategory').value='';refreshMvp();toast('Conta variável atualizada');
   }catch(e){console.warn(e);toast('Contas a pagar: '+(e.message||'não foi possível atualizar a conta'))}
 };
+</script><script>
+function renderRealPeriodResult(){
+  const d=mvpData(),closings=d.cashClosings||[],revenue=closings.reduce((sum,x)=>sum+ptNumber(x.income!=null?x.income:(ptNumber(x.end||0)-ptNumber(x.start||0))),0);
+  const fixedCosts=(d.fixedCosts||[]).reduce((sum,x)=>sum+ptNumber(x.amount||0),0);
+  const productCost=ptNumber(d.productCostTotal||0),net=revenue-productCost-fixedCosts;
+  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=money(value)};
+  set('profitRevenue',revenue);set('profitProductCost',productCost);set('profitFixedCost',fixedCosts);set('profitNet',net);
+  const netEl=document.getElementById('profitNet');if(netEl)netEl.style.color=net<0?'var(--red)':'var(--g)';
+  const note=document.getElementById('profitNote');
+  if(note)note.textContent=closings.length?'Entradas dos fechamentos menos custo dos produtos registrado e custos fixos cadastrados.':'Cadastre fechamentos e custos para iniciar o cálculo.';
+}
+const previousRealResultRefresh=window.refreshMvp;
+window.refreshMvp=function(){previousRealResultRefresh();renderRealPeriodResult()};
+setTimeout(renderRealPeriodResult,0);
 </script></body></html>
