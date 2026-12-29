@@ -414,7 +414,7 @@ async function loadRealStock(){
     d.inventory=products.map(p=>({
       id:p.id,product:p.nome,
       brand:p.marca||'',category:p.categoria||'',supplier:p.fornecedor||'',cost:ptNumber(p.custo_atual||0),costKg:ptNumber(p.custo_por_kg||p.custo_atual||0),sale:ptNumber(p.preco_sugerido||0),saleMode:p.forma_venda||'unidade',unitWeight:ptNumber(p.peso_por_unidade||1),min:ptNumber(p.quantidade_minima||0),ideal:ptNumber(p.quantidade_ideal||p.estoque_medio_desejado||0),max:ptNumber(p.quantidade_maxima||0),
-      qty:(qty[p.id]||0)/Math.max(0.001,ptNumber(p.peso_por_unidade||1)),
+      qty:Math.round((qty[p.id]||0)/Math.max(0.001,ptNumber(p.peso_por_unidade||1))*1000)/1000,
       target:ptNumber(p.quantidade_ideal||p.estoque_medio_desejado||0),
       hasMovement:!!hasMovement[p.id],
       date:hasMovement[p.id]?new Date().toLocaleDateString('pt-BR'):'',
@@ -926,8 +926,8 @@ function renderStockMainTableV2(){
   const filtered=rows.filter(x=>{const st=stockStatus(x),text=[x.product,x.brand,x.category,x.supplier].join(' ').toLowerCase();return (stockFilter==='todos'||(stockFilter==='sem'&&!x.hasMovement)||st===stockFilter)&&text.includes(search)});
   const el=document.getElementById('stockMainRows');
   if(el)el.innerHTML=filtered.map(x=>{
-    const cost=ptNumber(x.cost||0),sale=ptNumber(x.sale||0),profit=sale-cost,margin=sale?profit/sale*100:0,ideal=ptNumber(x.ideal||x.target||0),min=ptNumber(x.min||0),qty=ptNumber(x.qty||0),buy=Math.max(0,ideal-qty),value=buy*cost,level=stockLevel(x);
-    return '<tr class="stock-level '+level.cls+'" data-stock-key="'+encodeURIComponent(x.id||x.product)+'" onclick="openStockDetail(this.dataset.stockKey)" style="cursor:pointer"><td>'+x.product+'</td><td>'+(x.brand||'—')+'</td><td>'+(x.category||'—')+'</td><td>'+(x.supplier||'—')+'</td><td>'+money(cost)+'</td><td>'+money(sale)+'</td><td>'+money(profit)+'</td><td>'+margin.toFixed(1).replace('.',',')+'%</td><td>'+qty+'</td><td>'+min+'</td><td>'+ideal+'</td><td>'+buy+'</td><td><em class="status stock-level '+level.cls+'">'+level.label+'</em></td><td>'+money(value)+'</td></tr>';
+    const cost=ptNumber(x.cost||0),sale=ptNumber(x.sale||0),profit=sale-cost,margin=sale?profit/sale*100:0,ideal=ptNumber(x.ideal||x.target||0),min=ptNumber(x.min||0),qty=ptNumber(x.qty||0),buy=Math.round(Math.max(0,ideal-qty)*1000)/1000,value=buy*cost,level=stockLevel(x);
+    return '<tr class="stock-level '+level.cls+'" data-stock-key="'+encodeURIComponent(x.id||x.product)+'" onclick="openStockDetail(this.dataset.stockKey)" style="cursor:pointer"><td>'+x.product+'</td><td>'+(x.brand||'—')+'</td><td>'+(x.category||'—')+'</td><td>'+(x.supplier||'—')+'</td><td>'+money(cost)+'</td><td>'+money(sale)+'</td><td>'+money(profit)+'</td><td>'+margin.toFixed(1).replace('.',',')+'%</td><td>'+ptInputValue(qty)+'</td><td>'+min+'</td><td>'+ideal+'</td><td>'+ptInputValue(buy)+'</td><td><em class="status stock-level '+level.cls+'">'+level.label+'</em></td><td>'+money(value)+'</td></tr>';
   }).join('')||'<tr><td colspan="14">Nenhum produto encontrado.</td></tr>';
   const total=rows.length,critical=rows.filter(x=>stockStatus(x)==='repor').length,excess=rows.filter(x=>stockStatus(x)==='excesso').length,value=rows.reduce((s,x)=>s+ptNumber(x.qty||0)*ptNumber(x.cost||0),0);
   const set=(id,v)=>{const item=document.getElementById(id);if(item)item.textContent=v};set('stockTotal',total);set('stockValue',money(value));set('stockCritical',critical);set('stockExcess',excess);
@@ -935,7 +935,7 @@ function renderStockMainTableV2(){
 }
 window.openStockDetail=async function(encoded){
   const key=decodeURIComponent(encoded),x=(mvpData().inventory||[]).find(v=>(v.id&&v.id===key)||v.product===key),el=document.getElementById('stockDetail');if(!x||!el)return;
-  el.style.display='block';el.innerHTML='<h3>'+x.product+'</h3><p>'+[x.brand,x.category,x.supplier].filter(Boolean).join(' · ')+'</p><div style="display:flex;gap:28px;flex-wrap:wrap"><div><small>Custo</small><strong style="display:block">'+money(x.cost)+'</strong></div><div><small>Preço de venda</small><strong style="display:block">'+money(x.sale)+'</strong></div><div><small>Estoque atual</small><strong style="display:block">'+x.qty+'</strong></div><div><small>Última contagem</small><strong style="display:block">'+(x.date||'—')+'</strong></div></div><div style="margin-top:15px"><button class="btn" onclick="mvpGo(\'purchases\')">Registrar entrada</button> <button class="btn" onclick="mvpGo(\'stock-count\')">Fazer contagem</button> <button class="btn" onclick="editStockProduct(\''+encodeURIComponent(x.id||x.product)+'\')">Editar cadastro</button> <button class="btn" onclick="deleteStockProduct(\''+encodeURIComponent(x.id||x.product)+'\')">Excluir produto</button> <button class="btn" onclick="document.getElementById(\'stockDetail\').style.display=\'none\'">Fechar</button></div>';
+  el.style.display='block';el.innerHTML='<h3>'+x.product+'</h3><p>'+[x.brand,x.category,x.supplier].filter(Boolean).join(' · ')+'</p><div style="display:flex;gap:28px;flex-wrap:wrap"><div><small>Custo</small><strong style="display:block">'+money(x.cost)+'</strong></div><div><small>Preço de venda</small><strong style="display:block">'+money(x.sale)+'</strong></div><div><small>Estoque atual</small><strong style="display:block">'+ptInputValue(x.qty)+'</strong></div><div><small>Última contagem</small><strong style="display:block">'+(x.date||'—')+'</strong></div></div><div style="margin-top:15px"><button class="btn" onclick="mvpGo(\'purchases\')">Registrar entrada</button> <button class="btn" onclick="mvpGo(\'stock-count\')">Fazer contagem</button> <button class="btn" onclick="editStockProduct(\''+encodeURIComponent(x.id||x.product)+'\')">Editar cadastro</button> <button class="btn" onclick="deleteStockProduct(\''+encodeURIComponent(x.id||x.product)+'\')">Excluir produto</button> <button class="btn" onclick="document.getElementById(\'stockDetail\').style.display=\'none\'">Fechar</button></div>';
   el.scrollIntoView({behavior:'smooth',block:'nearest'});
 };
 const oldStockRefreshV2=window.refreshMvp;
@@ -1001,13 +1001,34 @@ function resetCatalogForm(){
 }
 // Nome, custo e preço são comuns às lojas: grava no catálogo e no produto, senão a sincronização devolve o valor antigo.
 const sharedProductFields=['nome','marca','categoria','fornecedor','custo_atual','custo_por_kg','preco_sugerido','margem_desejada','forma_venda','peso_por_unidade'];
+// O saldo é guardado em kg. Ao mudar o peso da embalagem, converte o saldo para manter a mesma quantidade de embalagens.
+// Para granel, que é vendido por kg, são os kg que continuam iguais.
+async function patchProduct(row,payload){
+  const before=ptNumber(row.peso_por_unidade)||1,after='peso_por_unidade' in payload?ptNumber(payload.peso_por_unidade)||1:before;
+  const bulk=row.forma_venda==='granel'||payload.forma_venda==='granel',convert=before!==after&&!bulk;
+  const save=filter=>sbRequest('/produtos?id=eq.'+row.id+filter,{method:'PATCH',body:JSON.stringify(payload)});
+  if(!convert)return save('');
+  // O filtro pelo peso antigo impede que dois aparelhos convertam o mesmo saldo.
+  let updated;
+  try{updated=await save(row.peso_por_unidade==null?'':'&peso_por_unidade=eq.'+row.peso_por_unidade)}
+  catch(e){
+    // Se a sincronização já aplicou o peso novo, o saldo já foi convertido: falta só gravar o restante.
+    const now=(await sbRequest('/produtos?id=eq.'+row.id+'&select=peso_por_unidade'))[0];
+    if(!now||ptNumber(now.peso_por_unidade)!==after)throw e;
+    return save('');
+  }
+  const moves=await sbRequestAll('/movimentacoes_estoque?produto_id=eq.'+row.id+'&select=id,quantidade');
+  const balance=moves.reduce((sum,m)=>sum+ptNumber(m.quantidade),0),difference=Math.round(balance*(after/before-1)*1000)/1000;
+  if(difference)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:row.id,tipo:'ajuste',ocorrido_em:localToday(),quantidade:difference,origem:'mudança do peso da embalagem'})});
+  return updated;
+}
 async function updateProductEverywhere(product,payload){
   const same=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
   const catalog=await sbRequest('/catalogo_produtos?select=id,nome,forma_venda');
   const cat=catalog.find(c=>c.id===product.catalogo_id)||catalog.find(c=>same(c.nome,product.nome)&&same(c.forma_venda||'unidade',product.forma_venda||'unidade'));
   const shared={};sharedProductFields.forEach(field=>{if(field in payload)shared[field]=payload[field]});
   if(cat&&Object.keys(shared).length)await sbRequest('/catalogo_produtos?id=eq.'+cat.id,{method:'PATCH',body:JSON.stringify(shared)});
-  return sbRequest('/produtos?id=eq.'+product.id,{method:'PATCH',body:JSON.stringify(cat?{...payload,catalogo_id:cat.id}:payload)});
+  return patchProduct(product,cat?{...payload,catalogo_id:cat.id}:payload);
 }
 window.editStockProduct=async function(encoded){
   const key=decodeURIComponent(encoded);
@@ -1318,7 +1339,7 @@ async function syncSharedCatalog(){
     if(!row){
       await sbRequest('/produtos',{method:'POST',body:JSON.stringify(payload)});
     }else if(row.catalogo_id!==cat.id||fields.some(field=>String(row[field]??'')!==String(cat[field]??''))){
-      await sbRequest('/produtos?id=eq.'+row.id,{method:'PATCH',body:JSON.stringify(payload)});
+      await patchProduct(row,payload);
     }
   }
 }
