@@ -57,12 +57,26 @@ function ptNumber(value){
   let text=String(value).trim().replace(/\s|R\$/g,'');
   if(!text) return 0;
   if(text.includes(',')) text=text.replace(/\./g,'').replace(',','.');
-  else text=text.replace(/[^0-9+\-\.]/g,'');
+  else{
+    text=text.replace(/[^0-9+\-\.]/g,'');
+    // Sem vírgula, "1.500" é milhar (mil e quinhentos); "0.125" e "10.50" continuam decimais.
+    if(/^[+\-]?[1-9]\d{0,2}(\.\d{3})+$/.test(text)) text=text.replace(/\./g,'');
+  }
   const parsed=window.Number(text);
   return Number.isFinite(parsed)?parsed:0;
 }
 function ptFormat(value, decimals=2){
   return new Intl.NumberFormat('pt-BR',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}).format(ptNumber(value));
+}
+// Valor para edição em campo: vírgula decimal e sem ponto de milhar.
+function ptInputValue(value){
+  if(value===null||value===undefined||value==='') return '';
+  return new Intl.NumberFormat('pt-BR',{useGrouping:false,maximumFractionDigits:3}).format(ptNumber(value));
+}
+// Campos de quantidade/peso (step 0.001) preservam até 3 casas; os demais usam 2.
+function ptFormatInput(input){
+  if(input.step==='0.001') return new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(ptNumber(input.value));
+  return ptFormat(input.value);
 }
 function bindPtNumberInputs(){
   document.querySelectorAll('input[data-number-format="pt-BR"]').forEach(input=>{
@@ -70,12 +84,14 @@ function bindPtNumberInputs(){
     input.inputMode='decimal';
     input.dataset.numberFormat='pt-BR';
     input.addEventListener('focus',()=>{
-      if(input.value!=='') input.value=String(ptNumber(input.value));
+      if(input.value===''||input.readOnly) return;
+      input.value=ptInputValue(input.value);
+      input.select();
     });
     input.addEventListener('blur',()=>{
-      if(input.value!=='') input.value=ptFormat(input.value);
+      if(input.value!=='') input.value=ptFormatInput(input);
     });
-    if(input.value!=='') input.value=ptFormat(input.value);
+    if(input.value!=='') input.value=ptFormatInput(input);
   });
 }
 </script><style id="petzio-orange-redesign">
@@ -231,7 +247,13 @@ function handleExpiredSupabaseSession(){
   }
 }
 async function sbRequest(path,options={},retried=false){
-  const r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});
+  let r;
+  try{
+    r=await fetch(SUPABASE_REST+path,{...options,headers:{apikey:SUPABASE_PUBLIC_KEY,Authorization:'Bearer '+(authToken||SUPABASE_PUBLIC_KEY),'Content-Type':'application/json',Prefer:'return=representation',...(options.headers||{})}});
+  }catch(networkError){
+    console.warn(networkError);
+    throw new Error('sem conexão com o servidor. Verifique a internet e tente de novo');
+  }
   if(!r.ok){
     const message=await r.text();
     if(r.status===401||/jwt expired|invalid jwt|token is expired/i.test(message)){
@@ -246,7 +268,16 @@ async function sbRequest(path,options={},retried=false){
     }
     throw new Error(message);
   }
-  return r.status===204?[]:r.json();
+  const data=r.status===204?[]:await r.json();
+  // O banco responde sucesso mesmo quando nenhuma linha foi alterada.
+  if(options.method==='PATCH'&&Array.isArray(data)&&!data.length)throw new Error('registro não encontrado no servidor. Recarregue a página');
+  return data;
+}
+// Interrompe a gravação quando a loja não pôde ser identificada no servidor.
+async function requireSupabaseStore(){
+  await ensureSupabaseStore();
+  if(!supabaseStoreId)throw new Error(window.supabaseStoreError||'loja não vinculada ao Supabase');
+  return supabaseStoreId;
 }
 async function resolveSupabaseStore(slug){
   const rows=await sbRequest('/lojas?slug=eq.'+encodeURIComponent(slug)+'&select=id');
@@ -283,7 +314,7 @@ async function ensureSupabaseStore(){
   }
   return supabaseStoreId;
 }
-async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=eq.'+supabaseStoreId;const [cash,stock,bills,costs]=await Promise.all([sbRequest('/fechamentos_caixa'+q+'&select=*&order=data.desc'),sbRequest('/contagens_estoque'+q+'&select=*&order=contado_em.desc'),sbRequest('/contas_pagar'+q+'&select=*&order=vencimento.asc'),sbRequest('/custos_fixos'+q+'&select=*&order=created_at.desc')]);const d=mvpData();d.cashClosings=cash.map(x=>({id:x.id,date:x.data,start:x.fundo_caixa,end:x.caixa_final,withdrawal:x.sangria||0,card:x.entradas_cartao||0,income:x.entradas==null?(ptNumber(x.caixa_final||0)-ptNumber(x.fundo_caixa||0)+ptNumber(x.entradas_cartao||0)):x.entradas,diff:0}));d.inventory=stock.map(x=>({product:x.produto,qty:x.quantidade,target:x.estoque_medio_desejado,date:x.contado_em,reason:x.motivo}));d.payables=bills.map(x=>({id:x.id,supplier:x.fornecedor,due:x.vencimento,amount:x.valor,category:x.categoria||'',photo:x.anexo_nome||'',status:x.status||'a_vencer',parcelaAtual:x.parcela_atual||null,numeroParcelas:x.numero_parcelas||null,grupoParcelamento:x.grupo_parcelamento||null}));d.fixedCosts=costs.map(x=>({name:x.descricao,amount:x.valor_mensal,due:x.dia_vencimento||'—'}));saveMvp(d);refreshMvp();toast('Dados sincronizados com Supabase')}catch(e){console.warn('Supabase offline',e);toast('Supabase ainda não está configurado; usando dados locais')}}
+async function pullSupabase(){if(!supabaseStoreId)return;try{const q='?loja_id=eq.'+supabaseStoreId;const [cash,stock,bills,costs]=await Promise.all([sbRequest('/fechamentos_caixa'+q+'&select=*&order=data.desc'),sbRequest('/contagens_estoque'+q+'&select=*&order=contado_em.desc'),sbRequest('/contas_pagar'+q+'&select=*&order=vencimento.asc'),sbRequest('/custos_fixos'+q+'&select=*&order=created_at.desc')]);const d=mvpData();d.cashClosings=cash.map(x=>({id:x.id,date:x.data,start:x.fundo_caixa,end:x.caixa_final,withdrawal:x.sangria||0,card:x.entradas_cartao||0,income:x.entradas==null?(ptNumber(x.caixa_final||0)-ptNumber(x.fundo_caixa||0)+ptNumber(x.entradas_cartao||0)):x.entradas,diff:0}));d.inventory=stock.map(x=>({product:x.produto,qty:x.quantidade,target:x.estoque_medio_desejado,date:x.contado_em,reason:x.motivo}));d.payables=bills.map(x=>({id:x.id,supplier:x.fornecedor,due:x.vencimento,amount:x.valor,category:x.categoria||'',photo:x.anexo_nome||'',status:x.status||'a_vencer',parcelaAtual:x.parcela_atual||null,numeroParcelas:x.numero_parcelas||null,grupoParcelamento:x.grupo_parcelamento||null}));const localCosts=d.fixedCosts||[];d.fixedCosts=costs.map(x=>{const old=localCosts.find(c=>c.id?c.id===x.id:c.name===x.descricao)||{};return {id:x.id,name:x.descricao,amount:x.valor_mensal,due:x.dia_vencimento||'—',paidMonth:old.paidMonth,paidAmount:old.paidAmount}});saveMvp(d);refreshMvp();toast('Dados sincronizados com Supabase')}catch(e){console.warn('Supabase offline',e);toast('Supabase ainda não está configurado; usando dados locais')}}
 window.enterStore=async function(name){activeStore=name;localStorage.setItem('petzio-active-store',name);if(!localStorage.getItem(storeKey(name)))saveMvp({store:name,cashClosings:[],inventory:[],payables:[],fixedCosts:[]});document.getElementById('storeName').textContent=storeNames[name];document.getElementById('loginScreen').style.display='none';document.getElementById('appShell').style.display='flex';try{await ensureSupabaseStore();if(supabaseStoreId)await pullSupabase()}catch(e){console.warn(e)}refreshMvp();toast('Entrou em '+storeNames[name])}
 window.saveCashForm=async function(){const start=num('cashStartForm'),end=num('cashEndForm'),date=document.getElementById('cashDate').value;if(!date||!end){toast('Informe data e caixa final');return}try{if(supabaseStoreId)await sbRequest('/fechamentos_caixa',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,data,fundo_caixa:start,caixa_final:end})})}catch(e){console.warn(e)}const d=mvpData();d.cashClosings.push({date,start,end,income:end-start,diff:0});saveMvp(d);refreshMvp();toast('Fechamento salvo · entradas: '+money(end-start))}
 window.saveStockCount=async function(){
@@ -550,8 +581,11 @@ window.markPayablePaid=async function(encoded){
   const key=decodeURIComponent(encoded),d=mvpData();
   const item=d.payables.find(x=>(x.id&&x.id===key)||(!x.id&&x.supplier+'|'+x.due===key));
   if(!item){toast('Conta não encontrada');return}
-  try{if(item.id)await sbRequest('/contas_pagar?id=eq.'+item.id,{method:'PATCH',body:JSON.stringify({status:'pago'})})}catch(e){console.warn(e)}
-  item.status='pago';saveMvp(d);refreshMvp();toast('Conta marcada como paga');
+  try{
+    if(!item.id)throw new Error('registro não encontrado no servidor. Recarregue a página');
+    await sbRequest('/contas_pagar?id=eq.'+item.id,{method:'PATCH',body:JSON.stringify({status:'pago'})});
+    item.status='pago';saveMvp(d);refreshMvp();toast('Conta marcada como paga');
+  }catch(e){console.warn(e);toast('A conta NÃO foi marcada como paga: '+e.message)}
 };
 const previousPayableSave=window.savePayable;
 window.savePayable=async function(){
@@ -752,6 +786,7 @@ window.deleteCash=async function(encoded){
   const key=decodeURIComponent(encoded),d=mvpData(),x=d.cashClosings.find(v=>(v.id&&v.id===key)||(!v.id&&v.date===key));
   if(!x||!confirm('Excluir o fechamento de '+x.date+'?'))return;
   try{
+    await requireSupabaseStore();
     if(supabaseStoreId){
       let id=x.id;
       if(!id){
@@ -774,6 +809,7 @@ window.saveCashForm=async function(){
   const d=mvpData(),localExisting=d.cashClosings.find(x=>x.date===date&&(!cashEditId||x.id===cashEditId));
   let remoteExisting=null;
   try{
+    await requireSupabaseStore();
     if(supabaseStoreId){const rows=await sbRequest('/fechamentos_caixa?loja_id=eq.'+supabaseStoreId+'&data=eq.'+date+'&select=id');remoteExisting=rows[0]||null}
     if(cashEditId&&cashEditId!==date&&remoteExisting&&remoteExisting.id!==cashEditId){toast('Já existe um fechamento nessa data.');return}
     const targetId=cashEditId||localExisting?.id||remoteExisting?.id||'';
@@ -788,7 +824,7 @@ window.saveCashForm=async function(){
     const item={id:cashEditId,date,start,end,withdrawal,card,income:totalIncome,cashIncome,diff:0};
     if(index>=0)d.cashClosings[index]=item;else d.cashClosings.push(item);
     saveMvp(d);resetCashEdit();refreshMvp();toast('Fechamento salvo · entradas totais: '+money(totalIncome));
-  }catch(e){console.warn(e);toast('Não foi possível salvar: '+(e.message||'verifique os campos'))}
+  }catch(e){console.warn(e);toast('O fechamento NÃO foi salvo: '+(e.message||'verifique os campos'))}
 };
 const previousCashRender=window.renderCashRows;
 window.renderCashRows=function(){
@@ -893,7 +929,7 @@ window.editStockProduct=async function(encoded){
     catalogEditId=product.id;
     const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value??''};
     set('catalogName',product.nome);set('catalogBrand',product.marca);set('catalogCategory',product.categoria);set('catalogSupplier',product.fornecedor);
-    set('catalogCost',product.custo_atual);set('catalogSale',product.preco_sugerido);set('catalogSaleMode',product.forma_venda||'unidade');set('catalogUnitWeight',product.peso_por_unidade||1);set('catalogMargin',product.margem_desejada||40);set('catalogMin',product.quantidade_minima);set('catalogIdeal',product.quantidade_ideal||product.estoque_medio_desejado);set('catalogMax',product.quantidade_maxima);set('catalogInitial',0);
+    set('catalogCost',ptInputValue(product.custo_atual));set('catalogSale',ptInputValue(product.preco_sugerido));set('catalogSaleMode',product.forma_venda||'unidade');set('catalogUnitWeight',ptInputValue(product.peso_por_unidade||1));set('catalogMargin',ptInputValue(product.margem_desejada||40));set('catalogMin',ptInputValue(product.quantidade_minima));set('catalogIdeal',ptInputValue(product.quantidade_ideal||product.estoque_medio_desejado));set('catalogMax',ptInputValue(product.quantidade_maxima));set('catalogInitial',0);
     updateCatalogPreview();
     const button=document.querySelector('#catalogProductForm button[onclick="saveProductCatalog()"]');
     if(button)button.textContent='Salvar alterações';
@@ -937,7 +973,8 @@ window.saveProductCatalog=async function(){
       product=created[0];
       if(initial>0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'entrada',quantidade:initial*pesoPorUnidade,custo_unitario:custoPorKg,origem:'estoque inicial do cadastro',observacao:initial+' '+(formaVenda==='saca'?'saca(s)':formaVenda==='granel'?'kg':'unidade(s)')+' · convertido para kg'})});
     }
-    if(typeof syncSharedCatalog==='function')await syncSharedCatalog();
+    // O produto já está gravado: falha ao atualizar o catálogo não pode parecer falha no cadastro.
+    try{if(typeof syncSharedCatalog==='function')await syncSharedCatalog()}catch(syncError){console.warn('Catálogo compartilhado indisponível',syncError)}
     await loadRealStock();
     document.querySelectorAll('#catalogProductForm input').forEach(x=>{if(!x.readOnly)x.value='';});
     document.getElementById('catalogMargin').value='40';document.getElementById('catalogSaleMode').value='unidade';document.getElementById('catalogUnitWeight').value='1';catalogEditId='';updateCatalogPreview();
@@ -1055,12 +1092,14 @@ window.showEntryProduct=function(){
   if(info)info.textContent=(row?.brand||'')+' · '+(row?.category||'')+' · '+(row?.saleMode==='saca'?'saca de '+ptNumber(row?.unitWeight||1)+' kg':row?.saleMode==='granel'?'granel por kg':'unidade')+' · custo atual '+money(row?.cost||0);
   if(cost&&row&&(!cost.value||ptNumber(cost.value)===0))cost.value=ptNumber(row.cost||0).toFixed(2);
 };
+let stockCountSaving=false;
 window.saveStockCount=async function(){
+  if(stockCountSaving)return;
   const productId=document.getElementById('stockProduct')?.value,packages=ptNumber(document.getElementById('stockQty')?.value);
-  const today=new Date().toISOString().slice(0,10);
-  if(!productId||!Number.isFinite(packages)||packages<0){toast('Selecione o produto e informe a quantidade encontrada em embalagens');return}
+  if(!productId||!document.getElementById('stockQty')?.value.trim()||packages<0){toast('Selecione o produto e informe a quantidade encontrada em embalagens (use 0 se não houver nenhuma)');return}
   if(!supabaseStoreId)await ensureSupabaseStore();
   if(!supabaseStoreId){toast('Supabase: '+(window.supabaseStoreError||'loja não vinculada')+' · execute o schema e entre novamente');return}
+  stockCountSaving=true;
   try{
     const products=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
     const product=products.find(p=>p.id===productId);
@@ -1068,19 +1107,18 @@ window.saveStockCount=async function(){
     const unitWeight=Math.max(0.001,ptNumber(product.peso_por_unidade||1));
     const observedBase=packages*unitWeight;
     const target=ptNumber(product.estoque_medio_desejado||product.quantidade_ideal||0);
-    const previous=await sbRequest('/contagens_estoque?loja_id=eq.'+supabaseStoreId+'&produto=eq.'+encodeURIComponent(product.nome)+'&contado_em=lt.'+today+'&select=*&order=contado_em.desc&limit=1');
-    const prev=previous[0],from=prev?.contado_em||'1900-01-01';
-    const moves=await sbRequest('/movimentacoes_estoque?loja_id=eq.'+supabaseStoreId+'&produto_id=eq.'+product.id+'&ocorrido_em=gt.'+from+'&ocorrido_em=lt.'+today+'&select=tipo,quantidade');
-    const inbound=moves.filter(x=>x.tipo==='entrada'||x.tipo==='devolucao').reduce((s,x)=>s+Math.abs(ptNumber(x.quantidade||0)),0);
-    const outbound=moves.filter(x=>['venda','perda','vencimento','uso_interno'].includes(x.tipo)).reduce((s,x)=>s+Math.abs(ptNumber(x.quantidade||0)),0);
-    const expectedBase=(prev?ptNumber(prev.quantidade||0):0)+inbound-outbound;
-    const differenceBase=expectedBase-observedBase;
-    if(differenceBase!==0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'ajuste',quantidade:-differenceBase,origem:'comparação de contagens',observacao:differenceBase>0?'Diferença identificada na contagem por embalagem':'Ajuste de contagem por embalagem'})});
+    // O saldo é a soma de todas as movimentações; o ajuste leva esse saldo exatamente ao que foi contado.
+    const moves=await sbRequest('/movimentacoes_estoque?loja_id=eq.'+supabaseStoreId+'&produto_id=eq.'+product.id+'&select=quantidade');
+    const currentBase=moves.reduce((s,x)=>s+ptNumber(x.quantidade||0),0);
+    const adjustBase=Math.round((observedBase-currentBase)*1000)/1000;
+    // Guarda o custo da época para calcular depois o custo do que saiu entre contagens.
+    if(adjustBase!==0)await sbRequest('/movimentacoes_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto_id:product.id,tipo:'ajuste',quantidade:adjustBase,custo_unitario:ptNumber(product.custo_por_kg||0),origem:'comparação de contagens',observacao:adjustBase<0?'Diferença identificada na contagem por embalagem':'Ajuste de contagem por embalagem'})});
     await sbRequest('/contagens_estoque',{method:'POST',body:JSON.stringify({loja_id:supabaseStoreId,produto:product.nome,quantidade:observedBase,estoque_medio_desejado:target,motivo:'contagem semanal por embalagem'})});
     await loadRealStock();document.getElementById('stockProduct').value='';document.getElementById('stockQty').value='';document.getElementById('stockExpected').textContent='Selecione um produto para ver o estoque esperado.';
-    const differencePackages=differenceBase/unitWeight;
-    toast(differencePackages?'Contagem salva · ajuste de '+Math.abs(differencePackages)+' embalagem(ns) registrado':'Contagem salva · sem diferença');
-  }catch(e){console.warn(e);toast('Estoque: '+(e.message||'não foi possível salvar a contagem'))}
+    const differencePackages=adjustBase/unitWeight;
+    toast(adjustBase?'Contagem salva · '+(adjustBase<0?'faltaram ':'sobraram ')+ptInputValue(Math.abs(differencePackages))+' embalagem(ns)':'Contagem salva · sem diferença');
+  }catch(e){console.warn(e);toast('A contagem NÃO foi concluída: '+(e.message||'tente novamente'))}
+  finally{stockCountSaving=false}
 };
 </script><script>
 function unifiedDueDateForFixed(item){
@@ -1110,7 +1148,7 @@ window.renderUnifiedPayables=function(){
   const alert=document.getElementById('billAlert');
   if(alert)alert.textContent=pending.filter(x=>x.days>=0&&x.days<=7).length+' conta(s) vencem nos próximos 7 dias.';
 };
-window.markFixedCostPaid=async function(encoded){const key=decodeURIComponent(encoded),d=mvpData(),item=(d.fixedCosts||[]).find(x=>(x.id&&x.id===key)||(!x.id&&x.name===key));if(!item){toast('Custo fixo não encontrado');return}item.paidMonth=new Date().toISOString().slice(0,7);item.paidAmount=ptNumber(item.amount||0);saveMvp(d);renderUnifiedPayables();if(typeof renderExpectedCashBalance==='function')renderExpectedCashBalance();toast('Custo fixo marcado como pago no mês atual')};
+window.markFixedCostPaid=async function(encoded){const key=decodeURIComponent(encoded),d=mvpData(),item=(d.fixedCosts||[]).find(x=>(x.id&&x.id===key)||(!x.id&&x.name===key));if(!item){toast('Custo fixo não encontrado');return}item.paidMonth=new Date().toISOString().slice(0,7);item.paidAmount=ptNumber(item.amount||0);saveMvp(d);renderUnifiedPayables();if(typeof renderExpectedCashBalance==='function')renderExpectedCashBalance();toast('Custo fixo marcado como pago somente neste aparelho')};
 const previousUnifiedRefresh=window.refreshMvp;
 window.refreshMvp=function(){previousUnifiedRefresh();renderUnifiedPayables()};
 window.setPayableRange=function(days){
@@ -1236,7 +1274,7 @@ window.editPayable=function(encoded){
   if(!item){toast('Conta variável não encontrada');return}
   variablePayableEditId=item.id||key;
   const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value||''};
-  set('billSupplier',item.supplier);set('billDue',item.due);set('billAmount',item.amount);set('billCategory',item.category);set('billInstallments','1');
+  set('billSupplier',item.supplier);set('billDue',item.due);set('billAmount',ptInputValue(item.amount));set('billCategory',item.category);set('billInstallments','1');
   setPayableFormButton('Atualizar conta');
   document.getElementById('payables')?.scrollIntoView({behavior:'smooth',block:'start'});
   toast('Edite os campos e salve novamente');
@@ -1259,7 +1297,8 @@ window.savePayable=async function(){
   if(!item){toast('Conta variável não encontrada');return}
   try{
     const payload={fornecedor:supplier,vencimento:due,valor:amount,categoria:category};
-    if(item.id)await sbRequest('/contas_pagar?id=eq.'+item.id,{method:'PATCH',body:JSON.stringify(payload)});
+    if(!item.id)throw new Error('registro não encontrado no servidor. Recarregue a página');
+    await sbRequest('/contas_pagar?id=eq.'+item.id,{method:'PATCH',body:JSON.stringify(payload)});
     item.supplier=supplier;item.due=due;item.amount=amount;item.category=category;
     saveMvp(d);variablePayableEditId='';setPayableFormButton('Cadastrar conta');document.getElementById('billSupplier').value='';document.getElementById('billDue').value='';document.getElementById('billAmount').value='';document.getElementById('billCategory').value='';refreshMvp();toast('Conta variável atualizada');
   }catch(e){console.warn(e);toast('Contas a pagar: '+(e.message||'não foi possível atualizar a conta'))}
