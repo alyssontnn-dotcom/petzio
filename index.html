@@ -1337,7 +1337,7 @@ async function syncSharedCatalog(){
   const fields=['nome','marca','categoria','fornecedor','custo_atual','custo_por_kg','preco_sugerido','margem_desejada','forma_venda','peso_por_unidade'];
   // Lê a loja antes do catálogo, para nunca aplicar um catálogo antigo sobre uma edição recente.
   let local=await sbRequest('/produtos?loja_id=eq.'+supabaseStoreId+'&select=*');
-  let shared=await sbRequest('/catalogo_produtos?ativo=eq.true&select=*&order=nome.asc,forma_venda.asc');
+  let shared=await sbRequest('/catalogo_produtos?select=*&order=nome.asc,forma_venda.asc');
   // Produtos antigos ou recém-cadastrados são promovidos ao catálogo comum.
   for(const row of local){
     if(row.ativo===false)continue;
@@ -1358,7 +1358,7 @@ async function syncSharedCatalog(){
     const payload={loja_id:supabaseStoreId,catalogo_id:cat.id};fields.forEach(field=>{payload[field]=cat[field]});
     if(!row){
       await sbRequest('/produtos',{method:'POST',body:JSON.stringify(payload)});
-    }else if(row.catalogo_id!==cat.id||fields.some(field=>String(row[field]??'')!==String(cat[field]??''))){
+    }else if(row.ativo!==false&&(row.catalogo_id!==cat.id||fields.some(field=>String(row[field]??'')!==String(cat[field]??'')))){
       await patchProduct(row,payload);
     }
   }
