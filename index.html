@@ -1775,22 +1775,31 @@ function updateGlobalPrimaryAction(){
   button.textContent=stockView?'🖨 Imprimir lista de compras':'＋ Fechamento do dia';
   button.onclick=stockView?printShoppingList:()=>mvpGo('cash');
 }
+// Quanto falta para o mínimo e para o ideal, em embalagens e em centavos.
+function shoppingNeed(x){
+  const qty=ptNumber(x.qty||0),min=ptNumber(x.min||0),ideal=ptNumber(x.ideal||x.target||0),cost=ptNumber(x.cost||0);
+  // Ideal menor que o mínimo (ou em branco): completa ao menos o mínimo.
+  const need=target=>{const buy=Math.round(Math.max(0,target-qty)*1000)/1000;return {buy,cents:Math.round(buy*cost*100)}};
+  return {x,qty,min,ideal,cost,toMin:need(min),toIdeal:need(Math.max(min,ideal))};
+}
 function printShoppingList(){
-  const rows=(mvpData().inventory||[]).filter(x=>stockStatus(x)==='repor');
+  const all=(mvpData().inventory||[]).filter(x=>stockStatus(x)!=='definir').map(shoppingNeed),rows=all.filter(r=>stockStatus(r.x)==='repor');
   if(!rows.length){toast('Não há produtos abaixo do mínimo');return}
+  const sum=(list,key)=>money(list.reduce((total,r)=>total+r[key].cents,0)/100),byName=(a,b)=>String(a).localeCompare(String(b),'pt-BR');
   const groups={};
-  rows.forEach(x=>{const supplier=x.supplier||'Fornecedor não informado';(groups[supplier] ||= []).push(x)});
-  const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const suppliers=Object.keys(groups).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(supplier=>{
-    const items=groups[supplier].sort((a,b)=>String(a.product).localeCompare(String(b.product),'pt-BR')).map(x=>{
-      const qty=ptNumber(x.qty||0),ideal=ptNumber(x.ideal||x.target||0),buy=Math.max(0,ideal-qty);
-      return '<tr><td>'+esc(x.product)+'</td><td>'+esc(x.brand||'—')+'</td><td>'+esc(x.category||'—')+'</td><td>'+qty+'</td><td>'+ptNumber(x.min||0)+'</td><td>'+ideal+'</td><td><strong>'+buy+'</strong></td><td>'+money(buy*ptNumber(x.cost||0))+'</td></tr>';
+  rows.forEach(r=>{const supplier=r.x.supplier||'Fornecedor não informado';(groups[supplier] ||= []).push(r)});
+  const suppliers=Object.keys(groups).sort(byName).map(supplier=>{
+    const list=groups[supplier].sort((a,b)=>byName(a.x.product,b.x.product)),items=list.map(r=>{
+      const detail=[r.x.brand,r.x.category].filter(Boolean).join(' · '),value=need=>r.cost?money(need.cents/100):'sem custo';
+      return '<tr><td>'+catalogEscape(r.x.product)+(detail?'<small>'+catalogEscape(detail)+'</small>':'')+'</td><td>'+ptInputValue(r.qty)+'</td><td>'+ptInputValue(r.min)+'</td><td>'+ptInputValue(r.ideal)+'</td><td><strong>'+ptInputValue(r.toMin.buy)+'</strong></td><td>'+value(r.toMin)+'</td><td><strong>'+ptInputValue(r.toIdeal.buy)+'</strong></td><td>'+value(r.toIdeal)+'</td></tr>';
     }).join('');
-    return '<h2>'+esc(supplier)+'</h2><table><thead><tr><th>Produto</th><th>Marca</th><th>Categoria</th><th>Atual</th><th>Mínimo</th><th>Ideal</th><th>Comprar</th><th>Valor estimado</th></tr></thead><tbody>'+items+'</tbody></table>';
+    return '<h2>'+catalogEscape(supplier)+'</h2><table><thead><tr><th>Produto</th><th>Atual</th><th>Mínimo</th><th>Ideal</th><th>Comprar p/ mínimo</th><th>Valor</th><th>Comprar p/ ideal</th><th>Valor</th></tr></thead><tbody>'+items+'<tr class="sum"><td colspan="4">Total do fornecedor</td><td colspan="2">'+sum(list,'toMin')+'</td><td colspan="2">'+sum(list,'toIdeal')+'</td></tr></tbody></table>';
   }).join('');
+  const between=all.filter(r=>stockStatus(r.x)!=='repor'&&r.toIdeal.buy>0),noCost=[...rows,...between].filter(r=>!r.cost).length;
+  const totals='<div class="totals"><h2>Total geral</h2><p><span>Repor até o mínimo ('+rows.length+' produtos)</span><strong>'+sum(rows,'toMin')+'</strong></p><p><span>Repor até o ideal ('+rows.length+' produtos)</span><strong>'+sum(rows,'toIdeal')+'</strong></p>'+(between.length?'<p><span>Deixar todo o estoque no ideal, com mais '+between.length+' produto(s) entre o mínimo e o ideal, fora desta lista</span><strong>'+sum([...rows,...between],'toIdeal')+'</strong></p>':'')+(noCost?'<small>'+noCost+' produto(s) sem custo cadastrado não entram nos totais.</small>':'')+'</div>';
   const printWindow=window.open('','_blank','width=1000,height=800');
   if(!printWindow){toast('Permita pop-ups para imprimir a lista');return}
-  printWindow.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lista de compras - Petzio</title><style>body{font-family:Arial,sans-serif;color:#172b2b;padding:28px}h1{margin:0 0 4px;color:#f97316}h2{margin:26px 0 8px;border-bottom:2px solid #f97316;padding-bottom:6px}p{color:#667}table{width:100%;border-collapse:collapse;margin-bottom:18px}th,td{padding:8px 6px;border-bottom:1px solid #ddd;text-align:left;font-size:12px}th:nth-child(even),td:nth-child(even){background:#f3f5f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}th{color:#667;background:#fff4ed}@media print{body{padding:0}@page{margin:15mm}}</style></head><body><h1>Petzio · Lista de compras</h1><p>Produtos abaixo do estoque mínimo · '+new Date().toLocaleDateString('pt-BR')+'</p>'+suppliers+'</body></html>');
+  printWindow.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lista de compras - Petzio</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,sans-serif;color:#172b2b;padding:28px}h1{margin:0 0 4px;color:#f97316}h2{margin:26px 0 8px;border-bottom:2px solid #f97316;padding-bottom:6px;break-after:avoid}p{color:#667}table{width:100%;border-collapse:collapse;margin-bottom:18px}tr{break-inside:avoid}th,td{padding:8px 6px;border-bottom:1px solid #ddd;text-align:left;font-size:12px}td:not(:first-child){white-space:nowrap}th:first-child{width:34%}small{display:block;color:#667;font-size:10px;margin-top:2px}th{color:#667;background:#fff4ed}th:nth-child(even),td:nth-child(even){background:#f3f5f7}.sum td{background:#fff4ed;font-weight:bold}.totals{break-inside:avoid;border:2px solid #f97316;border-radius:10px;padding:4px 18px 14px;margin-top:26px}.totals h2{margin-top:12px}.totals p{display:flex;justify-content:space-between;gap:24px;margin:9px 0;color:#172b2b;font-size:14px}.totals strong{font-size:17px;white-space:nowrap}@media print{body{padding:0}@page{margin:15mm}}</style></head><body><h1>Petzio · Lista de compras</h1><p>Produtos abaixo do estoque mínimo · '+new Date().toLocaleDateString('pt-BR')+'</p>'+suppliers+totals+'</body></html>');
   printWindow.document.close();printWindow.focus();setTimeout(()=>printWindow.print(),250);
 }
 setTimeout(updateGlobalPrimaryAction,0);
