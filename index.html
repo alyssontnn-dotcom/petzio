@@ -1566,6 +1566,14 @@ function fixedDueDate(item,offset){
   return new Date(now.getFullYear(),now.getMonth()+offset,Math.min(day,lastDay));
 }
 function monthKeyOf(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')}
+// Cobranças de um custo fixo: mês atual, próximo e as de meses anteriores que continuam sem pagamento (até 12 meses).
+function fixedCostCharges(item){
+  const created=item.created?monthKeyOf(new Date(item.created)):'';
+  return Array.from({length:14},(_,i)=>i-12).map(offset=>{
+    const due=fixedDueDate(item,offset),month=monthKeyOf(due);
+    return {offset,due,month,amount:fixedCostAmount(item,month),paid:(item.paidMonths||[]).includes(month)};
+  }).filter(x=>x.amount!==null&&(x.offset>=0||(created&&x.month>=created&&!x.paid)));
+}
 let billMonthOffset=0;
 window.shiftBillMonth=function(step){billMonthOffset+=step;renderBillMonthTotals()};
 function renderBillMonthTotals(){
@@ -1592,7 +1600,7 @@ function unifiedDueInfo(date){
 window.renderUnifiedPayables=function(){
   renderBillMonthTotals();
   const el=document.getElementById('billRows');if(!el)return;
-  const d=mvpData(),today=new Date(),variable=(d.payables||[]).map(x=>{const due=new Date((x.due||'9999-12-31')+'T00:00:00');return {kind:'variável',name:x.supplier||'Conta sem descrição',due,amount:ptNumber(x.amount||0),category:x.category||'Sem categoria',photo:x.photo||'Sem foto',paid:x.status==='pago',key:x.id||((x.supplier||'')+'|'+x.due),item:x}}),fixed=(d.fixedCosts||[]).flatMap(x=>[0,1].map(offset=>{const due=fixedDueDate(x,offset),key=x.id||x.name,month=monthKeyOf(due);return {kind:'fixa',name:x.name||'Custo fixo',due,amount:fixedCostAmount(x,month),category:'Custo fixo',photo:'—',paid:(x.paidMonths||[]).includes(month),key,month,next:offset===1,item:x}})),rows=variable.concat(fixed).map(x=>Object.assign(x,unifiedDueInfo(x.due))).filter(x=>x.amount!==null&&(!x.next||x.days<=30));
+  const d=mvpData(),today=new Date(),variable=(d.payables||[]).map(x=>{const due=new Date((x.due||'9999-12-31')+'T00:00:00');return {kind:'variável',name:x.supplier||'Conta sem descrição',due,amount:ptNumber(x.amount||0),category:x.category||'Sem categoria',photo:x.photo||'Sem foto',paid:x.status==='pago',key:x.id||((x.supplier||'')+'|'+x.due),item:x}}),fixed=(d.fixedCosts||[]).flatMap(x=>fixedCostCharges(x).map(c=>({kind:'fixa',name:x.name||'Custo fixo',due:c.due,amount:c.amount,category:'Custo fixo',photo:'—',paid:c.paid,key:x.id||x.name,month:c.month,next:c.offset===1,item:x}))),rows=variable.concat(fixed).map(x=>Object.assign(x,unifiedDueInfo(x.due))).filter(x=>x.amount!==null&&(!x.next||x.days<=30));
   rows.sort((a,b)=>(a.paid?1:0)-(b.paid?1:0)||a.days-b.days||a.name.localeCompare(b.name));
   const visible=rows.filter(x=>!payableRange||(x.days>=0&&x.days<=payableRange));
   el.innerHTML=visible.map(x=>{
@@ -1864,13 +1872,11 @@ function changeHtml(change){
   const value=Math.round(change);
   return value?'<span class="'+(value>0?'up-text':'down-text')+'">'+(value>0?'▲ ':'▼ ')+ptFormat(Math.abs(value),0)+'%</span>':'Igual';
 }
-// Contas em aberto, com os custos fixos deste mês e do próximo.
+// Contas em aberto, com os custos fixos deste mês, do próximo e os atrasados.
 function openBills(d){
   const bills=(d.payables||[]).filter(x=>x.status!=='pago'&&x.due).map(x=>({due:String(x.due).slice(0,10),name:x.supplier||'Conta sem descrição',amount:ptNumber(x.amount)}));
-  (d.fixedCosts||[]).forEach(x=>[0,1].forEach(offset=>{
-    const date=fixedDueDate(x,offset),month=monthKeyOf(date),amount=fixedCostAmount(x,month);
-    if(amount===null||(x.created&&monthKeyOf(new Date(x.created))>month)||(x.paidMonths||[]).includes(month))return;
-    bills.push({due:month+'-'+String(date.getDate()).padStart(2,'0'),name:x.name||'Custo fixo',amount});
+  (d.fixedCosts||[]).forEach(x=>fixedCostCharges(x).filter(c=>!c.paid&&(!x.created||monthKeyOf(new Date(x.created))<=c.month)).forEach(c=>{
+    bills.push({due:c.month+'-'+String(c.due.getDate()).padStart(2,'0'),name:x.name||'Custo fixo',amount:c.amount});
   }));
   return bills;
 }
