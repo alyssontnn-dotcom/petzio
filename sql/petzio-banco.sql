@@ -147,6 +147,29 @@ create table if not exists public.produto_custos (
   created_at timestamptz not null default now()
 );
 
+-- Lojas do mesmo grupo podem passar estoque uma para a outra. Loja nova começa sem grupo.
+alter table public.lojas add column if not exists grupo_transferencia uuid;
+do $$
+begin
+  if (select count(*) = 2 and count(grupo_transferencia) = 0 from public.lojas) then
+    update public.lojas set grupo_transferencia = (select g from (select gen_random_uuid() as g) x);
+  end if;
+end $$;
+
+create table if not exists public.transferencias_estoque (
+  id uuid primary key,
+  origem_loja_id uuid not null references public.lojas(id) on delete cascade,
+  destino_loja_id uuid not null references public.lojas(id) on delete cascade,
+  data date not null,
+  itens jsonb not null,
+  total numeric(12,2) not null,
+  conta_id uuid references public.contas_pagar(id) on delete set null,
+  desfeita_em timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.movimentacoes_estoque
+  add column if not exists transferencia_id uuid references public.transferencias_estoque(id) on delete set null;
+
 -- "entradas" é só um cálculo sobre as outras colunas; refaz se a fórmula estiver desatualizada.
 do $$
 begin
@@ -292,6 +315,132 @@ for each row execute function public.atualizar_catalogo_produto();
 -- Itens do catálogo não são mais desativados; recupera os que ficaram assim.
 update public.catalogo_produtos set ativo = true where not ativo;
 
+-- Transferência entre lojas do mesmo grupo. A outra loja só é lida e alterada por estas funções.
+create or replace function public.lojas_parceiras()
+returns jsonb language sql stable security definer set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'nome', l.nome, 'produtos', (
+    select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nome', p.nome, 'forma', p.forma_venda, 'peso', p.peso_por_unidade, 'custo', p.custo_atual,
+      'saldo', round(coalesce((select sum(m.quantidade) from public.movimentacoes_estoque m where m.produto_id = p.id), 0) / greatest(p.peso_por_unidade, 0.001), 3)
+    ) order by lower(p.nome), p.forma_venda), '[]')
+    from public.produtos p where p.loja_id = l.id and p.ativo
+  )) order by l.nome), '[]')
+  from public.lojas l
+  join public.lojas minha on minha.id = public.minha_loja_id() and minha.grupo_transferencia = l.grupo_transferencia
+  where l.id <> minha.id;
+$$;
+
+-- Tira os itens da loja de origem, coloca na loja da conta pelo custo e cria a conta a pagar para 10 dias depois.
+-- Tudo acontece junto: se algo falhar, nada é gravado. Repetir o mesmo pedido não lança de novo.
+create or replace function public.pegar_estoque(pedido uuid, origem uuid, itens jsonb, total_esperado numeric, hoje date)
+returns jsonb language plpgsql security definer set search_path = public
+as $$
+declare
+  minha uuid := public.minha_loja_id();
+  t public.transferencias_estoque;
+  item record;
+  p public.produtos;
+  meu public.produtos;
+  base numeric;
+  sobra numeric;
+  soma numeric := 0;
+  lista jsonb := '[]';
+  conta uuid;
+begin
+  if minha is null or not exists (
+    select 1 from public.lojas a join public.lojas b on a.grupo_transferencia = b.grupo_transferencia
+    where a.id = minha and b.id = origem and a.id <> b.id
+  ) then
+    raise exception 'Esta loja não pode pegar estoque da outra';
+  end if;
+  if hoje is null or abs(hoje - current_date) > 1 then
+    raise exception 'Confira a data do aparelho';
+  end if;
+  if jsonb_typeof(itens) is distinct from 'array' or jsonb_array_length(itens) not between 1 and 200 then
+    raise exception 'Inclua ao menos um produto na lista';
+  end if;
+
+  insert into public.transferencias_estoque (id, origem_loja_id, destino_loja_id, data, itens, total)
+  values (pedido, origem, minha, hoje, '[]', 0) on conflict (id) do nothing;
+  if not found then
+    select * into t from public.transferencias_estoque where id = pedido and destino_loja_id = minha;
+    if t.id is null then raise exception 'Pedido inválido'; end if;
+    return to_jsonb(t);
+  end if;
+
+  for item in select (i->>'produto_id')::uuid as produto_id, round((i->>'quantidade')::numeric, 3) as quantidade from jsonb_array_elements(itens) i loop
+    select * into p from public.produtos where id = item.produto_id and loja_id = origem and ativo;
+    if p.id is null then raise exception 'Um dos produtos não existe mais na outra loja. Recarregue a página'; end if;
+    if item.quantidade is null or item.quantidade <= 0 or item.quantidade > 100000 then raise exception 'Confira a quantidade de %', p.nome; end if;
+    if p.custo_atual <= 0 then raise exception '% está sem custo cadastrado', p.nome; end if;
+
+    select * into meu from public.produtos
+    where loja_id = minha and (catalogo_id = p.catalogo_id or (lower(nome) = lower(p.nome) and lower(forma_venda) = lower(p.forma_venda)))
+    order by ativo desc, (catalogo_id = p.catalogo_id) desc nulls last limit 1;
+    if meu.id is null then
+      insert into public.produtos (loja_id, catalogo_id, nome, marca, categoria, fornecedor, custo_atual, custo_por_kg, preco_sugerido, margem_desejada, forma_venda, peso_por_unidade)
+      values (minha, p.catalogo_id, p.nome, p.marca, p.categoria, p.fornecedor, p.custo_atual, p.custo_por_kg, p.preco_sugerido, p.margem_desejada, p.forma_venda, p.peso_por_unidade)
+      returning * into meu;
+    elsif not meu.ativo then
+      -- Produto que esta loja tinha excluído: volta com saldo zero.
+      select coalesce(sum(quantidade), 0) into sobra from public.movimentacoes_estoque where produto_id = meu.id;
+      if sobra <> 0 then
+        insert into public.movimentacoes_estoque (loja_id, produto_id, tipo, quantidade, origem, ocorrido_em)
+        values (minha, meu.id, 'ajuste', -sobra, 'recadastro de produto excluído', hoje);
+      end if;
+      update public.produtos set ativo = true, catalogo_id = p.catalogo_id, nome = p.nome, marca = p.marca, categoria = p.categoria, fornecedor = p.fornecedor,
+        custo_atual = p.custo_atual, custo_por_kg = p.custo_por_kg, preco_sugerido = p.preco_sugerido, margem_desejada = p.margem_desejada,
+        forma_venda = p.forma_venda, peso_por_unidade = p.peso_por_unidade
+      where id = meu.id;
+    end if;
+
+    base := round(item.quantidade * p.peso_por_unidade, 3);
+    insert into public.movimentacoes_estoque (loja_id, produto_id, tipo, quantidade, custo_unitario, origem, ocorrido_em, transferencia_id) values
+      (origem, p.id, 'venda', -base, round(p.custo_atual / greatest(p.peso_por_unidade, 0.001), 2), 'transferência entre lojas', hoje, pedido),
+      (minha, meu.id, 'entrada', base, round(p.custo_atual / greatest(p.peso_por_unidade, 0.001), 2), 'transferência entre lojas', hoje, pedido);
+    soma := soma + round(item.quantidade * p.custo_atual, 2);
+    lista := lista || jsonb_build_object('nome', p.nome, 'forma', p.forma_venda, 'peso', p.peso_por_unidade, 'quantidade', item.quantidade, 'custo', p.custo_atual);
+  end loop;
+
+  if soma is distinct from round(total_esperado, 2) then
+    raise exception 'O custo de algum produto mudou. Confira a lista e confirme de novo';
+  end if;
+
+  insert into public.contas_pagar (loja_id, fornecedor, vencimento, valor, categoria, status)
+  values (minha, 'Estoque', hoje + 10, soma, 'Estoque', 'a_vencer') returning id into conta;
+  update public.transferencias_estoque set itens = lista, total = soma, conta_id = conta where id = pedido returning * into t;
+  return to_jsonb(t);
+end;
+$$;
+
+-- Desfaz a transferência nas duas lojas, enquanto nada tiver acontecido em cima dela.
+create or replace function public.desfazer_transferencia(transferencia uuid)
+returns jsonb language plpgsql security definer set search_path = public
+as $$
+declare
+  minha uuid := public.minha_loja_id();
+  t public.transferencias_estoque;
+begin
+  select * into t from public.transferencias_estoque
+  where id = transferencia and minha in (origem_loja_id, destino_loja_id) for update;
+  if t.id is null then raise exception 'Transferência não encontrada'; end if;
+  if t.desfeita_em is not null then return to_jsonb(t); end if;
+  if exists (select 1 from public.contas_pagar where id = t.conta_id and status = 'pago') then
+    raise exception 'A conta desta transferência já foi paga';
+  end if;
+  if exists (
+    select 1 from public.movimentacoes_estoque m join public.movimentacoes_estoque a on a.produto_id = m.produto_id
+    where m.transferencia_id = t.id and a.tipo = 'ajuste' and a.created_at > t.created_at
+  ) then
+    raise exception 'Algum destes produtos já foi contado ou ajustado depois. Corrija pela contagem';
+  end if;
+  delete from public.movimentacoes_estoque where transferencia_id = t.id;
+  delete from public.contas_pagar where id = t.conta_id;
+  update public.transferencias_estoque set desfeita_em = now(), conta_id = null where id = t.id returning * into t;
+  return to_jsonb(t);
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 5. Permissões: cada loja só enxerga e altera o que é dela
 -- ---------------------------------------------------------------------------
@@ -301,7 +450,7 @@ declare
   regra record;
 begin
   foreach tabela in array array['lojas','usuarios_lojas','fechamentos_caixa','contagens_estoque','contas_pagar',
-    'custos_fixos','produtos','movimentacoes_estoque','produto_custos','catalogo_produtos'] loop
+    'custos_fixos','produtos','movimentacoes_estoque','produto_custos','catalogo_produtos','transferencias_estoque'] loop
     execute format('alter table public.%I enable row level security', tabela);
     execute format('revoke all on public.%I from anon, authenticated', tabela);
     -- Recria as regras do zero, para não sobrar nenhuma regra antiga.
@@ -331,6 +480,13 @@ grant select, insert, update on public.catalogo_produtos to authenticated;
 create policy "lojas leem o catálogo" on public.catalogo_produtos for select to authenticated using (public.minha_loja_id() is not null);
 create policy "lojas incluem no catálogo" on public.catalogo_produtos for insert to authenticated with check (public.minha_loja_id() is not null);
 create policy "lojas alteram o catálogo" on public.catalogo_produtos for update to authenticated using (public.minha_loja_id() is not null) with check (public.minha_loja_id() is not null);
+
+grant select on public.transferencias_estoque to authenticated;
+create policy "lojas envolvidas leem a transferência" on public.transferencias_estoque for select to authenticated using (public.minha_loja_id() in (origem_loja_id, destino_loja_id));
+revoke all on function public.lojas_parceiras() from public, anon;
+revoke all on function public.pegar_estoque(uuid, uuid, jsonb, numeric, date) from public, anon;
+revoke all on function public.desfazer_transferencia(uuid) from public, anon;
+grant execute on function public.lojas_parceiras(), public.pegar_estoque(uuid, uuid, jsonb, numeric, date), public.desfazer_transferencia(uuid) to authenticated;
 
 revoke all on function public.criar_loja_da_conta(uuid) from public, anon, authenticated;
 revoke all on function public.garantir_minha_loja() from public, anon;
@@ -373,5 +529,6 @@ union all select 'contas a pagar', count(*) from public.contas_pagar
 union all select 'custos fixos', count(*) from public.custos_fixos
 union all select 'produtos', count(*) from public.produtos
 union all select 'movimentações', count(*) from public.movimentacoes_estoque
+union all select 'lojas que trocam estoque', count(grupo_transferencia) from public.lojas
 union all select 'contagens', count(*) from public.contagens_estoque
 union all select 'catálogo comum', count(*) from public.catalogo_produtos;

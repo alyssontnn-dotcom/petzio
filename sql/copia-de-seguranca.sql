@@ -1,4 +1,5 @@
 -- Petzio · cópia de segurança. Só lê os dados: não altera nada.
+-- Se avisar que transferencias_estoque não existe, execute antes o petzio-banco.sql ou apague essa linha.
 -- No SQL Editor do Supabase: execute, depois Export > Download CSV, e guarde o arquivo fora do Supabase.
 -- O arquivo tem os dados das duas lojas: não envie a ninguém nem coloque no GitHub.
 -- Não inclui as senhas de acesso nem as fotos anexadas.
@@ -14,6 +15,7 @@ select
     'catalogo_produtos', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.catalogo_produtos t),
     'produtos', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.produtos t),
     'movimentacoes_estoque', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.movimentacoes_estoque t),
+    'transferencias_estoque', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.transferencias_estoque t),
     'produto_custos', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.produto_custos t),
     'contagens_estoque', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.contagens_estoque t),
     'fechamentos_caixa', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.fechamentos_caixa t),
