@@ -147,6 +147,9 @@ create table if not exists public.produto_custos (
   created_at timestamptz not null default now()
 );
 
+-- Dinheiro que a loja já tinha antes de usar o sistema; completa o cálculo do valor em caixa.
+alter table public.lojas add column if not exists ajuste_caixa numeric(12,2);
+
 -- Lojas do mesmo grupo podem passar estoque uma para a outra. Loja nova começa sem grupo.
 alter table public.lojas add column if not exists grupo_transferencia uuid;
 do $$
@@ -469,6 +472,9 @@ grant usage on schema public to authenticated;
 
 grant select on public.lojas, public.usuarios_lojas to authenticated;
 create policy "loja lê a própria loja" on public.lojas for select to authenticated using (id = public.minha_loja_id());
+-- Da própria loja, a conta só altera o acerto do caixa.
+grant update (ajuste_caixa) on public.lojas to authenticated;
+create policy "loja acerta o próprio caixa" on public.lojas for update to authenticated using (id = public.minha_loja_id()) with check (id = public.minha_loja_id());
 create policy "conta lê o próprio vínculo" on public.usuarios_lojas for select to authenticated using (user_id = auth.uid());
 
 grant select, insert on public.produto_custos to authenticated;
